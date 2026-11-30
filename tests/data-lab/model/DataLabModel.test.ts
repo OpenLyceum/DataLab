@@ -51,6 +51,15 @@ describe("one fit per edit", () => {
     expect(fitsDuring(model, () => model.undo())).toBe(0);
   });
 
+  it("does not fit when a plotted calculated column comes out the same", () => {
+    const model = createModel();
+    expect(model.setCalculatedColumn(4, "double", "", "2*C2")).toBe(true);
+    model.yColumnIndexProperty.value = 4;
+    expect(fitsDuring(model, () => model.setCell(0, 2, "changed"))).toBe(0);
+    expect(fitsDuring(model, () => model.setCell(0, 1, "2"))).toBe(1);
+    expect(model.yColumnProperty.value?.values[0]).toBe(4);
+  });
+
   it("keeps the fit in step with the inclusion", () => {
     const model = createModel();
     model.setRange(1, 3);

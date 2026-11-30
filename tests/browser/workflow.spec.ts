@@ -897,3 +897,33 @@ test("Enter in the last row adds a row, and a calculated column can differentiat
   await expect(page.getByLabel("v, row 2", { exact: true })).toHaveValue("2");
   await expect(page.getByLabel("v, row 3", { exact: true })).toHaveValue("3");
 });
+
+test("switching between runs of the same size moves the formula button with the calculated column", async ({
+  page,
+}) => {
+  await open(page);
+  const active = page.getByLabel("Active run", { exact: true });
+  const formulaButtons = page.getByLabel(/^Edit formula · /);
+
+  // Run 2: two measured columns and a calculated third, two rows.
+  await pressButton(page, "New run");
+  await pasteTable(page, "a,b\n1,2\n3,4");
+  await pressButton(page, "Calculated column");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Column name").fill("Double");
+  await dialog.getByLabel("Formula", { exact: true }).fill("2*C1");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(formulaButtons).toHaveCount(1);
+
+  // Run 3: the same size, every column measured.
+  await pressButton(page, "New run");
+  await pasteTable(page, "a,b,c\n1,2,5\n3,4,6");
+  await expect(formulaButtons).toHaveCount(0);
+
+  await active.selectOption("1");
+  await expect(formulaButtons).toHaveCount(1);
+  await active.selectOption("2");
+  await expect(page.getByLabel("c, row 1", { exact: true })).toHaveValue("5");
+  await expect(formulaButtons).toHaveCount(0);
+  await expect(page.getByLabel("c, row 1", { exact: true })).toBeEditable();
+});

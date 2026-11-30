@@ -101,7 +101,12 @@ export function recalculateColumns(dataset: Dataset): Dataset {
     const values = Array.from({ length: dataset.rowCount }, (_, row) =>
       expression ? evaluateFormula(expression, context, row) : Number.NaN,
     );
-    columns.push({ ...column, values, texts: values.map(calculatedText) });
+    // An unchanged result keeps its arrays, so an edit elsewhere in the table does
+    // not look like a new x or y column to the fit (DataLabModel compares by identity).
+    const unchanged =
+      column.values.length === values.length &&
+      values.every((value, row) => Object.is(value, column.values[row]) && column.texts[row] === calculatedText(value));
+    columns.push(unchanged ? column : { ...column, values, texts: values.map(calculatedText) });
   }
   return { ...dataset, columns };
 }
@@ -183,7 +188,9 @@ export function deleteRow(dataset: Dataset, rowIndex: number): Dataset {
   if (rowIndex < 0 || rowIndex >= dataset.rowCount) {
     return dataset;
   }
-  return {
+  // derivative() and integral() read neighbouring rows, so calculated columns are
+  // recomputed rather than filtered: the rows around the deleted one have new neighbours.
+  return recalculateColumns({
     rowCount: dataset.rowCount - 1,
     excludedRows: (dataset.excludedRows ?? [])
       .filter((row) => row !== rowIndex)
@@ -193,7 +200,7 @@ export function deleteRow(dataset: Dataset, rowIndex: number): Dataset {
       texts: column.texts.filter((_, i) => i !== rowIndex),
       values: column.values.filter((_, i) => i !== rowIndex),
     })),
-  };
+  });
 }
 
 /** Appends a blank column without reinterpreting the existing cells. */

@@ -148,12 +148,21 @@ export function parameterUnit(xUnit: string, yUnit: string, power: number): stri
   return `${numerator}/${denominator}`;
 }
 
-function exponentOf(value: number): number {
-  return Math.floor(Math.log10(Math.abs(value)));
+/**
+ * The power of ten of `value` once it is rounded to `digits` significant figures:
+ * 0.0996 to two figures is 0.10, so its exponent is −1, not −2. Read from
+ * toExponential, which rounds correctly and has none of log10's edge errors.
+ */
+function roundedExponent(value: number, digits: number): number {
+  return Number(
+    Math.abs(value)
+      .toExponential(Math.max(0, digits - 1))
+      .split("e")[1],
+  );
 }
 
-function usesFixed(magnitude: number): boolean {
-  return magnitude === 0 || (magnitude >= FORMAT.FIXED_MIN && magnitude < FORMAT.FIXED_MAX);
+function usesFixed(exponent: number): boolean {
+  return 10 ** exponent >= FORMAT.FIXED_MIN && 10 ** exponent < FORMAT.FIXED_MAX;
 }
 
 /** A number to `digits` significant figures: "0.9012", or "3.161×10⁻¹⁵" when very large or small. */
@@ -164,12 +173,21 @@ export function formatSignificant(value: number, digits: number = FORMAT.DEFAULT
   if (value === 0) {
     return "0";
   }
-  if (usesFixed(Math.abs(value))) {
-    const decimals = Math.max(0, digits - 1 - exponentOf(value));
+  const exponent = roundedExponent(value, digits);
+  if (usesFixed(exponent)) {
+    const decimals = Math.max(0, digits - 1 - exponent);
     return toFixed(value, Math.min(decimals, FORMAT.MAX_FIXED_DECIMALS));
   }
-  const exponent = exponentOf(value);
   return `${toFixed(value / 10 ** exponent, digits - 1)}×10${superscript(exponent)}`;
+}
+
+/** `value` rounded to `decimals` places; a negative count rounds to tens, hundreds, …. */
+function roundToDecimals(value: number, decimals: number): number {
+  if (decimals >= 0) {
+    return Number(toFixed(value, Math.min(decimals, FORMAT.MAX_FIXED_DECIMALS)));
+  }
+  const step = 10 ** -decimals;
+  return roundSymmetric(value / step) * step;
 }
 
 /**
@@ -181,19 +199,20 @@ export function formatWithUncertainty(value: number, standardError: number | nul
   if (standardError === null || !Number.isFinite(standardError) || standardError <= 0) {
     return formatSignificant(value);
   }
-  const leading = Math.max(Math.abs(value), standardError);
-  if (usesFixed(leading)) {
-    const decimals = FORMAT.UNCERTAINTY_DIGITS - 1 - exponentOf(standardError);
-    if (decimals >= 0) {
-      return `${toFixed(value, Math.min(decimals, FORMAT.MAX_FIXED_DECIMALS))} ± ${toFixed(standardError, Math.min(decimals, FORMAT.MAX_FIXED_DECIMALS))}`;
-    }
-    const step = 10 ** -decimals;
-    return `${toFixed(roundSymmetric(value / step) * step, 0)} ± ${toFixed(roundSymmetric(standardError / step) * step, 0)}`;
+  // The last digit kept is set by the error, counted after the error is rounded.
+  const decimals = FORMAT.UNCERTAINTY_DIGITS - 1 - roundedExponent(standardError, FORMAT.UNCERTAINTY_DIGITS);
+  const roundedValue = roundToDecimals(value, decimals);
+  const roundedError = roundToDecimals(standardError, decimals);
+  const leading = Math.max(Math.abs(roundedValue), roundedError);
+  // Already rounded, so read its exponent at full precision.
+  const exponent = roundedExponent(leading, FORMAT.MAX_SIGNIFICANT_DIGITS);
+  if (usesFixed(exponent)) {
+    const places = Math.min(Math.max(decimals, 0), FORMAT.MAX_FIXED_DECIMALS);
+    return `${toFixed(roundedValue, places)} ± ${toFixed(roundedError, places)}`;
   }
-  const exponent = exponentOf(leading);
   const factor = 10 ** exponent;
-  const decimals = Math.max(0, FORMAT.UNCERTAINTY_DIGITS - 1 - exponentOf(standardError / factor));
-  return `(${toFixed(value / factor, decimals)} ± ${toFixed(standardError / factor, decimals)})×10${superscript(exponent)}`;
+  const places = Math.min(Math.max(0, decimals + exponent), FORMAT.MAX_FIXED_DECIMALS);
+  return `(${toFixed(value / factor, places)} ± ${toFixed(standardError / factor, places)})×10${superscript(exponent)}`;
 }
 
 /** Appends a unit to a formatted number, or returns the number alone when there is no unit. */

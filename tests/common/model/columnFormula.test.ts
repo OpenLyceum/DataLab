@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { compileFormula, createFormulaContext, evaluateFormula } from "../../../src/common/model/columnFormula.js";
-import { deleteColumn, pasteBlock, setCalculatedColumn, setCell } from "../../../src/common/model/Dataset.js";
+import {
+  deleteColumn,
+  deleteRow,
+  pasteBlock,
+  setCalculatedColumn,
+  setCell,
+} from "../../../src/common/model/Dataset.js";
 import { parseTable } from "../../../src/common/model/parseTable.js";
 
 describe("calculated columns", () => {
@@ -40,6 +46,19 @@ describe("functions across rows", () => {
     // x = t², sampled unevenly: the central difference of a parabola is exact
     // only on even spacing, so the expected values are worked by hand.
     expect(table("t,x\n0,0\n1,1\n2,4\n4,16\n", "derivative(C2, C1)")).toEqual([1, 2, 5, 6]);
+  });
+
+  it("recalculates across the gap a deleted row leaves", () => {
+    const dataset = setCalculatedColumn(
+      parseTable("t,x\n0,0\n1,1\n2,4\n3,9\n").dataset,
+      2,
+      "v",
+      "",
+      "derivative(C2, C1)",
+    );
+    // Rows t = 0, 2, 3 remain: row 0 now differences against t = 2, row 1 spans 0 to 3.
+    expect(deleteRow(dataset, 1).columns[2]?.values).toEqual([2, 3, 5]);
+    expect(deleteRow(dataset, 1).columns[2]?.texts).toEqual(["2", "3", "5"]);
   });
 
   it("integrates with a running trapezoid sum from the first row", () => {

@@ -60,6 +60,8 @@ export class DataTableNode extends Node {
 
     let renderedRowCount = -1;
     let renderedColumnCount = -1;
+    /** Which columns are calculated: they get a formula button and read-only cells when built. */
+    let renderedFormulaLayout = "";
     /** Index of the first row on show. The arrays of row elements below start there. */
     let pageStart = 0;
     let renderedPageStart = -1;
@@ -293,6 +295,7 @@ export class DataTableNode extends Node {
       }
       renderedRowCount = dataset.rowCount;
       renderedColumnCount = dataset.columns.length;
+      renderedFormulaLayout = formulaLayout(dataset);
       renderedPageStart = pageStart;
     };
 
@@ -383,6 +386,8 @@ export class DataTableNode extends Node {
     const domNode = new DOM(wrapper, { allowInput: true });
     this.addChild(domNode);
 
+    const formulaLayout = (dataset: Dataset) =>
+      dataset.columns.map((column) => (column.formula === undefined ? "-" : "f")).join("");
     const refresh = () => {
       const dataset = model.datasetProperty.value;
       // Deleting rows can leave the page on show past the end of the table.
@@ -390,6 +395,9 @@ export class DataTableNode extends Node {
       if (
         dataset.rowCount !== renderedRowCount ||
         dataset.columns.length !== renderedColumnCount ||
+        // Another run, an opened session or an undone import can put a calculated
+        // column where a measured one was, at the same table size.
+        formulaLayout(dataset) !== renderedFormulaLayout ||
         pageStart !== renderedPageStart
       ) {
         build(dataset);
