@@ -81,6 +81,11 @@ The roadmap (first release, later releases, open decisions) is in
 - **The range is in data units**, stored as `{min, max}` or `null`. `null` means *every valid row*,
   not "the visible rows": zooming must never change a fit. Changing the x column clears the range
   (its bounds are in the old column's units); changing the y column keeps it.
+- **A column that moves is not a new column.** Deleting a column to the left of the axes, or undoing
+  that, shifts the axis indices but keeps the columns. Listen to `xColumnReplacedEmitter` /
+  `yColumnReplacedEmitter`, not to the index Properties, for anything in a column's units (range,
+  rectangle y bounds, zoom). Structural edits keep each surviving column's `values` array, which is
+  how Undo tells a move from a replacement.
 - **Zoom and pan are view state** (`GraphView`), never model state. Each axis is automatic (`null`)
   or set by hand; an automatic y axis fits the points inside the visible x interval. The residual
   graph shares the x interval and always fits its own y.
@@ -155,6 +160,7 @@ strings under `a11y.dataLab` in each locale.
 | `tests/data-lab/model/DataLabModel.test.ts` | One fit per edit, undo/redo, column choices through structural edits, opening a run with a pin |
 | `tests/data-lab/model/workspace.test.ts` | Run switching, workspace storage (including a full store), old session files |
 | `tests/data-lab/view/fitText.test.ts` | Reduced χ² caution |
+| `tests/data-lab/view/GraphView.test.ts` | Zoom follows the column on each axis, not its position |
 | `tests/common/model/includedRows.test.ts` | Inclusive bounds, unsorted x, repeated x, missing values |
 | `tests/common/model/formatFit.test.ts` | Units and rounding to the uncertainty |
 | `tests/common/view/axisRange.test.ts` | Zoom keeps its anchor, refuses to collapse; pan; padding |

@@ -103,9 +103,10 @@ export class GraphView {
     this.logXProperty.lazyLink(() => this.autoScale());
     this.logYProperty.lazyLink(() => this.autoScale());
 
-    // A view set for one column means nothing for another.
-    model.xColumnIndexProperty.lazyLink(() => this.autoScale());
-    model.yColumnIndexProperty.lazyLink(() => {
+    // A view set for one column means nothing for another. A column that only moved
+    // in the table (a column to its left deleted) keeps its view.
+    model.xColumnReplacedEmitter.addListener(() => this.autoScale());
+    model.yColumnReplacedEmitter.addListener(() => {
       this.yViewRangeProperty.value = null;
     });
   }

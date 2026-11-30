@@ -19,7 +19,15 @@
  * here that cannot be regenerated.
  */
 
-import { BooleanProperty, DerivedProperty, NumberProperty, Property, type TReadOnlyProperty } from "scenerystack/axon";
+import {
+  BooleanProperty,
+  DerivedProperty,
+  Emitter,
+  NumberProperty,
+  Property,
+  type TEmitter,
+  type TReadOnlyProperty,
+} from "scenerystack/axon";
 import type { TModel } from "scenerystack/joist";
 import {
   addColumn,
@@ -111,7 +119,15 @@ export class DataLabModel implements TModel {
 
   private readonly fitInputsProperty: Property<FitInputs>;
   private batchDepth = 0;
-  private settingTableAxes = false;
+  /** True while an axis index changes because its column moved, not because it was replaced. */
+  private movingAxisColumn = false;
+
+  /**
+   * Fire when an axis shows a different column, not when its column merely moves
+   * to a new position in the table. Ranges and zoom in that column's units reset.
+   */
+  public readonly xColumnReplacedEmitter: TEmitter = new Emitter();
+  public readonly yColumnReplacedEmitter: TEmitter = new Emitter();
 
   public constructor() {
     this.datasetProperty = new Property<Dataset>(restoreDataset() ?? parseTable(sampleCsv).dataset);
@@ -156,21 +172,59 @@ export class DataLabModel implements TModel {
       );
     });
 
-    this.datasetProperty.lazyLink(() => this.clearPinnedFit());
-    this.xColumnIndexProperty.lazyLink(() => this.clearPinnedFit());
+    // A column that only moved, because a column to its left was deleted or the
+    // deletion was undone, is still the same column: nothing that depends on it resets.
+    this.xColumnIndexProperty.lazyLink(() => {
+      if (!this.movingAxisColumn) {
+        this.xColumnReplacedEmitter.emit();
+      }
+    });
     this.yColumnIndexProperty.lazyLink(() => {
-      this.clearPinnedFit();
-      if (!this.settingTableAxes) {
-        this.clearYRange();
+      if (!this.movingAxisColumn) {
+        this.yColumnReplacedEmitter.emit();
       }
     });
 
+    this.datasetProperty.lazyLink(() => this.clearPinnedFit());
     // A range is in the units of the x column, so it does not survive a change of x column.
-    this.xColumnIndexProperty.lazyLink(() => {
-      if (!this.settingTableAxes) {
-        this.clearRange();
+    this.xColumnReplacedEmitter.addListener(() => {
+      this.clearPinnedFit();
+      this.clearRange();
+    });
+    // The y bounds of a rectangle selection are in the units of the y column.
+    this.yColumnReplacedEmitter.addListener(() => {
+      this.clearPinnedFit();
+      const range = this.rangeProperty.value;
+      if (range?.y) {
+        this.setRange(range.min, range.max);
       }
     });
+  }
+
+  /**
+   * Puts the column at `index` on an axis. `sameColumn` says the column is the one
+   * already there, at a new position; otherwise the axis gets a new column, and the
+   * replaced emitter fires even when the position is unchanged.
+   */
+  private setAxisColumn(
+    indexProperty: NumberProperty,
+    replacedEmitter: TEmitter,
+    index: number,
+    sameColumn: boolean,
+  ): void {
+    if (indexProperty.value === index) {
+      // −1 to −1 is no column before and after: nothing was replaced.
+      if (!sameColumn && index !== -1) {
+        replacedEmitter.emit();
+      }
+      return;
+    }
+    this.movingAxisColumn = sameColumn;
+    try {
+      indexProperty.value = index;
+    } finally {
+      this.movingAxisColumn = false;
+    }
   }
 
   public pinFit(): void {
@@ -287,26 +341,17 @@ export class DataLabModel implements TModel {
   }
 
   private restore(snapshot: TableSnapshot): void {
-    const previous = this.datasetProperty.value;
-    const keepsAxis = (before: number, after: number) => {
-      const beforeValues = previous.columns[before]?.values;
-      const afterValues = snapshot.dataset.columns[after]?.values;
-      if (beforeValues === afterValues) {
-        return true;
-      }
-      // Ordinary edits replace the values at the same index. When either values array
-      // survives at a different index, this slot has switched to another column.
-      return (
-        before === after &&
-        !snapshot.dataset.columns.some((column) => column.values === beforeValues) &&
-        !previous.columns.some((column) => column.values === afterValues)
-      );
-    };
-    const keepX = keepsAxis(this.xColumnIndexProperty.value, snapshot.xColumn);
-    const keepY = keepsAxis(this.yColumnIndexProperty.value, snapshot.yColumn);
+    // Undoing a column delete moves the axis columns back without replacing them.
+    // Structural edits keep each surviving column's values array, so identity tells.
+    const current = this.datasetProperty.value;
+    const sameColumn = (property: NumberProperty, index: number) =>
+      property.value === index || current.columns[property.value]?.values === snapshot.dataset.columns[index]?.values;
+    const sameX = sameColumn(this.xColumnIndexProperty, snapshot.xColumn);
+    const sameY = sameColumn(this.yColumnIndexProperty, snapshot.yColumn);
     this.batch(() => {
       this.datasetProperty.value = snapshot.dataset;
-      this.setTableAxes(snapshot.xColumn, snapshot.yColumn, keepX, keepY);
+      this.setAxisColumn(this.xColumnIndexProperty, this.xColumnReplacedEmitter, snapshot.xColumn, sameX);
+      this.setAxisColumn(this.yColumnIndexProperty, this.yColumnReplacedEmitter, snapshot.yColumn, sameY);
       this.uncertaintyColumnIndexProperty.value = snapshot.uncertaintyColumn;
     });
   }
@@ -453,23 +498,8 @@ export class DataLabModel implements TModel {
     const nextX = keepX ? xIndex : (numeric[0] ?? -1);
     const nextY = keepY ? yIndex : (numeric.find((i) => i !== nextX) ?? nextX);
     this.datasetProperty.value = dataset;
-    this.setTableAxes(nextX, nextY, keepX, keepY);
-  }
-
-  /** Table edits can move a selected column to a new index without changing the axis. */
-  private setTableAxes(xIndex: number, yIndex: number, keepX: boolean, keepY: boolean): void {
-    if (!keepX) {
-      this.clearRange();
-    } else if (!keepY) {
-      this.clearYRange();
-    }
-    this.settingTableAxes = true;
-    try {
-      this.xColumnIndexProperty.value = xIndex;
-      this.yColumnIndexProperty.value = yIndex;
-    } finally {
-      this.settingTableAxes = false;
-    }
+    this.setAxisColumn(this.xColumnIndexProperty, this.xColumnReplacedEmitter, nextX, keepX);
+    this.setAxisColumn(this.yColumnIndexProperty, this.yColumnReplacedEmitter, nextY, keepY);
   }
 
   /** Sets the range from two bounds in either order. */
@@ -481,13 +511,6 @@ export class DataLabModel implements TModel {
 
   public clearRange(): void {
     this.rangeProperty.value = null;
-  }
-
-  private clearYRange(): void {
-    const range = this.rangeProperty.value;
-    if (range?.y) {
-      this.setRange(range.min, range.max);
-    }
   }
 
   /** The x values that carry a valid point, sorted and without repeats — the keyboard steps through these. */
