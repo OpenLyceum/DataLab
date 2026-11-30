@@ -253,6 +253,8 @@ export const FIT_DISPLAY = {
 export const FORMAT = {
   /** ECMAScript Number.toFixed precision limit (digits). */
   MAX_FIXED_DECIMALS: 100,
+  /** Significant digits that identify any double exactly. */
+  MAX_SIGNIFICANT_DIGITS: 17,
   /** Significant figures kept in an uncertainty (and so in its value). */
   UNCERTAINTY_DIGITS: 2,
   /** Significant figures for a value shown without an uncertainty. */

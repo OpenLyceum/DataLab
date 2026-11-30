@@ -41,6 +41,14 @@ describe("formatWithUncertainty", () => {
     expect(formatWithUncertainty(7.3206e-7, 1.578e-10)).toBe("(7.3206 ± 0.0016)×10⁻⁷");
   });
 
+  it("counts the error's figures after rounding it, at a decade boundary", () => {
+    // 0.0996 rounds to 0.10: two figures, so the value keeps two decimals.
+    expect(formatWithUncertainty(1.23456, 0.0996)).toBe("1.23 ± 0.10");
+    expect(formatWithUncertainty(12.3, 0.996)).toBe("12.3 ± 1.0");
+    expect(formatWithUncertainty(1234, 99.6)).toBe("1230 ± 100");
+    expect(formatWithUncertainty(3e-7, 9.97e-9)).toBe("(3.00 ± 0.10)×10⁻⁷");
+  });
+
   it("falls back to four significant figures without an error", () => {
     expect(formatWithUncertainty(0.901234, null)).toBe("0.9012");
     expect(formatWithUncertainty(3, null)).toBe("3.000");
@@ -54,6 +62,14 @@ describe("formatSignificant and withUnit", () => {
     expect(formatSignificant(123456.7)).toBe("123457");
     expect(formatSignificant(2.5e-7, 3)).toBe("2.50×10⁻⁷");
     expect(formatSignificant(Number.NaN)).toBe("—");
+  });
+
+  it("keeps the figures asked for when rounding carries into the next power of ten", () => {
+    expect(formatSignificant(9.99996)).toBe("10.00");
+    expect(formatSignificant(-9.99996)).toBe("-10.00");
+    expect(formatSignificant(9.99996e-7)).toBe("1.000×10⁻⁶");
+    expect(formatSignificant(999999.7)).toBe("1.000×10⁶");
+    expect(formatSignificant(0.000099999)).toBe("0.0001000");
   });
 
   it("appends a unit only when there is one", () => {
