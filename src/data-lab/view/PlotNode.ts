@@ -26,7 +26,6 @@ import { DragListener, KeyboardListener, Line, Node, Path, Rectangle } from "sce
 import { columnLabel } from "../../common/model/Dataset.js";
 import { orderedRange, type XRange } from "../../common/model/includedRows.js";
 import {
-  evaluateFit,
   type FitSuccess,
   fitPole,
   highestAngularFrequency,
@@ -348,7 +347,7 @@ export class PlotNode extends Node {
       let started = false;
       for (let k = 0; k <= samples; k++) {
         const x = k === samples ? max : min + ((max - min) * k) / samples;
-        const y = axisCoordinate(evaluateFit(fit.model, fit.parameters, fromX(x)), graphView.logYProperty.value);
+        const y = axisCoordinate(fit.predict(fromX(x)), graphView.logYProperty.value);
         if (!Number.isFinite(y)) {
           started = false;
           continue;

@@ -13,7 +13,7 @@
 import { Multilink, type TReadOnlyProperty } from "scenerystack/axon";
 import { DOM, HBox, type Node, Text } from "scenerystack/scenery";
 import { parseNumber } from "../../common/model/Dataset.js";
-import type { XRange } from "../../common/model/includedRows.js";
+import { orderedRange, type XRange } from "../../common/model/includedRows.js";
 import DataLabColors from "../../DataLabColors.js";
 import { FONTS, HTML_CONTROL_FONT, LAYOUT, RANGE_FIELD_WIDTH } from "../../DataLabConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
@@ -75,11 +75,11 @@ export function createRangeControls(model: DataLabModel, rectangleSelectionPrope
     field.edited = false;
     field.input.value = value === null ? "" : String(Number(value.toPrecision(FIELD_DIGITS)));
   };
-  const showRange = (range: XRange | null) => {
+  const showRange = (range: XRange | null, yMin: number | null, yMax: number | null) => {
     show(minField, range?.min ?? null);
     show(maxField, range?.max ?? null);
-    show(minYField, range?.y?.min ?? null);
-    show(maxYField, range?.y?.max ?? null);
+    show(minYField, range?.y?.min ?? yMin);
+    show(maxYField, range?.y?.max ?? yMax);
   };
 
   const commitRange = () => {
@@ -87,16 +87,17 @@ export function createRangeControls(model: DataLabModel, rectangleSelectionPrope
     const max = boundOf(maxField);
     const yMin = boundOf(minYField);
     const yMax = boundOf(maxYField);
-    const y = yMin !== null && yMax !== null ? { min: Math.min(yMin, yMax), max: Math.max(yMin, yMax) } : undefined;
+    const y = yMin !== null && yMax !== null ? orderedRange(yMin, yMax) : undefined;
+    const range = model.rangeProperty.value;
     if (min === null && max === null && !y) {
       model.clearRange();
-      return;
+    } else if (min !== range?.min || max !== range?.max || y?.min !== range?.y?.min || y?.max !== range?.y?.max) {
+      // An x bound left blank means "to the end of the data".
+      const values = min === null || max === null ? model.distinctXValues() : [];
+      model.setRange(min ?? values[0] ?? max ?? Number.NaN, max ?? values[values.length - 1] ?? min ?? Number.NaN, y);
     }
-    // An x bound left blank means "to the end of the data".
-    const values = model.distinctXValues();
-    model.setRange(min ?? values[0] ?? max ?? Number.NaN, max ?? values[values.length - 1] ?? min ?? Number.NaN, y);
-    // Show what now holds: bounds typed in the wrong order come back swapped.
-    showRange(model.rangeProperty.value);
+    // Keep a lone y bound in the field until the other bound completes the rectangle.
+    showRange(model.rangeProperty.value, yMin, yMax);
   };
   for (const field of fields) {
     field.input.addEventListener("change", commitRange);

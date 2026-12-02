@@ -255,7 +255,12 @@ export class DataTableNode extends Node {
           const input = document.createElement("input");
           styleInput(input, false);
           input.inputMode = "decimal";
-          input.addEventListener("change", () => model.setCell(r, c, input.value.trim()));
+          let discardingDraft = false;
+          input.addEventListener("change", () => {
+            if (!discardingDraft) {
+              model.setCell(r, c, input.value.trim());
+            }
+          });
           input.addEventListener("keydown", (event) => {
             if (event.key === "Enter" || event.key === "ArrowDown") {
               event.preventDefault();
@@ -280,6 +285,10 @@ export class DataTableNode extends Node {
             if (!input.readOnly && /[\t\n]/.test(text.trim())) {
               event.preventDefault();
               const block = tokenize(text.replace(/\r\n?/g, "\n").replace(/\n+$/, ""), "\t");
+              // Discard the pending edit and let the table refresh the now-unfocused cell.
+              discardingDraft = true;
+              input.blur();
+              discardingDraft = false;
               model.pasteBlock(r, c, block);
               focusCell(r, c);
             }

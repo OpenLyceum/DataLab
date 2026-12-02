@@ -302,6 +302,31 @@ test("editing and pasting into the table updates the fit and the export", async 
   expect(csv[63]?.startsWith("3.1,n/a,0,")).toBe(true);
 });
 
+test("pasting into a focused cell replaces its pending edit in one undo step", async ({ page }) => {
+  await open(page);
+  const cell = page.getByLabel("Time (s), row 1", { exact: true });
+  const nextRow = page.getByLabel("Time (s), row 2", { exact: true });
+  await cell.fill("10");
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "20\t30\n40\t50");
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  });
+  await expect(cell).toBeFocused();
+  await expect(cell).toHaveValue("20");
+  await expect(nextRow).toHaveValue("40");
+  await cell.press("Tab");
+  const [download] = await Promise.all([page.waitForEvent("download"), pressButton(page, "Export CSV")]);
+  expect(readFileSync(await download.path(), "utf8").split("\n")[1]).toMatch(/^20,30,1,/);
+
+  await pressButton(page, "Undo");
+  await expect(cell).toHaveValue("0.00");
+  await expect(nextRow).toHaveValue("0.05");
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+});
+
 test("pasting a table outside a text field replaces the data", async ({ page }) => {
   await open(page);
   await page.evaluate(() => {
@@ -708,6 +733,28 @@ test("rectangle drag constrains both axes and feeds the fit and CSV", async ({ p
     buffer: readFileSync(await saved.path()),
   });
   await expect(maxY).toHaveValue("9");
+});
+
+test("typing rectangle bounds preserves a pending y bound when an x range already exists", async ({ page }) => {
+  await open(page);
+  await setRange(page, "1", "2");
+  const rowsInXRange = await includedRowCount(page);
+  await page.getByRole("checkbox", { name: "Rectangle", exact: true }).dispatchEvent("click");
+
+  const minY = page.getByLabel("Selection y minimum");
+  const maxY = page.getByLabel("Selection y maximum");
+  await minY.fill("0.5");
+  await minY.press("Enter");
+  await expect(minY).toHaveValue("0.5");
+  expect(await includedRowCount(page)).toBe(rowsInXRange);
+
+  await maxY.fill("0.7");
+  await maxY.press("Enter");
+  await expect(minY).toHaveValue("0.5");
+  await expect(maxY).toHaveValue("0.7");
+  await expect(page.getByRole("status")).toContainText("y from");
+  expect(await includedRowCount(page)).toBeLessThan(rowsInXRange);
+  expect(await includedRowCount(page)).toBeGreaterThan(0);
 });
 
 test("PASCO Smart Cart capture turns signed samples into a new run", async ({ page }) => {

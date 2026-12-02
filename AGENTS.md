@@ -137,6 +137,8 @@ strings under `a11y.dataLab` in each locale.
   joist's `ScreenshotGenerator`, which cannot see HTML elements, so the table, column choosers and
   range fields come out blank. Re-capture by hand after a `refresh-screenshots` run.
 - `scripts/generate-sample.ts`: sim-specific script that writes the bundled sample dataset.
+- **Template drift** for `scripts` in `package.json`. Biome's `useSortedPackageJson` alphabetizes
+  the script keys, including `generate:sample`. Keep the order enforced by `npm run lint`.
 - `tests/memory-leak.test.ts`: the disposal list is empty — the model and view are built once and
   live for the page's lifetime.
 

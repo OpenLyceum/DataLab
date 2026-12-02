@@ -67,6 +67,32 @@ describe("exportCsv", () => {
     expect(cells[4]).toBeCloseTo((cells[1] as number) - (cells[3] as number), 12);
   });
 
+  it("uses the same quartic predictions as the residuals for epoch timestamps", () => {
+    const epoch = 1_700_000_000_000;
+    const xs = Array.from({ length: 10 }, (_, i) => epoch + 1000 * i);
+    const ys = xs.map((_, i) => i ** 4);
+    const dataset = parseTable(["time,signal", ...xs.map((x, i) => `${x},${ys[i]}`)].join("\n")).dataset;
+    const inclusion = includedRows(xs, ys, { min: epoch, max: epoch + 8000 });
+    const fit = fitModel(FitModel.QUARTIC, xs.slice(0, 9), ys.slice(0, 9));
+    expect(fit.ok).toBe(true);
+
+    const rows = exportCsv(dataset, { xColumnIndex: 0, inclusion, fit }).trim().split("\n").slice(1);
+    expect(rows).toHaveLength(xs.length);
+    for (const [i, row] of rows.entries()) {
+      const [, y, inFit, prediction, residual] = row.split(",");
+      expect(prediction).not.toBe("");
+      expect(Number(prediction)).toBeCloseTo(ys[i] as number, 7);
+      if (i < 9) {
+        expect(inFit).toBe("1");
+        expect(residual).not.toBe("");
+        expect(Number(residual)).toBe(Number(y) - Number(prediction));
+      } else {
+        expect(inFit).toBe("0");
+        expect(residual).toBe("");
+      }
+    }
+  });
+
   it("re-imports to the same data", () => {
     const { dataset } = parseTable('"Mass, hanging (kg)";Note\n0,05;ok\n0,10;"a;b"\n;\n');
     const reimported = parseTable(exportCsv(dataset, null)).dataset;

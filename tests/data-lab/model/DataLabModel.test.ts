@@ -160,6 +160,44 @@ describe("column choices follow the table", () => {
     expect(model.xColumnIndexProperty.value).toBe(0);
   });
 
+  it("preserves both rectangle bounds when an unrelated deletion reindexes the axes", () => {
+    const model = createModel();
+    model.importText("extra,x,y\n10,0,0\n11,1,1\n12,2,100");
+    model.xColumnIndexProperty.value = 1;
+    model.yColumnIndexProperty.value = 2;
+    model.setRange(0, 2, { min: 0, max: 4 });
+    const range = model.rangeProperty.value;
+
+    for (const edit of [() => model.deleteColumn(0), () => model.undo(), () => model.redo()]) {
+      expect(fitsDuring(model, edit)).toBe(0);
+      expect(model.xColumnProperty.value?.name).toBe("x");
+      expect(model.yColumnProperty.value?.name).toBe("y");
+      expect(model.rangeProperty.value).toBe(range);
+      expect(model.inclusionProperty.value.indices).toEqual([0, 1]);
+    }
+  });
+
+  it("clears the y bounds when the selected y column is deleted and its index is reused", () => {
+    const model = createModel();
+    model.importText("x,y,backup\n0,0,10\n1,1,11\n2,100,12");
+    model.setRange(0, 2, { min: 0, max: 4 });
+    expect(fitsDuring(model, () => model.deleteColumn(1))).toBe(1);
+    expect(model.yColumnIndexProperty.value).toBe(1);
+    expect(model.yColumnProperty.value?.name).toBe("backup");
+    expect(model.rangeProperty.value).toEqual({ min: 0, max: 2 });
+    expect(model.inclusionProperty.value.indices).toEqual([0, 1, 2]);
+
+    model.setRange(0, 2, { min: 10, max: 11 });
+    model.undo();
+    expect(model.yColumnProperty.value?.name).toBe("y");
+    expect(model.rangeProperty.value).toEqual({ min: 0, max: 2 });
+
+    model.setRange(0, 2, { min: 0, max: 4 });
+    model.redo();
+    expect(model.yColumnProperty.value?.name).toBe("backup");
+    expect(model.rangeProperty.value).toEqual({ min: 0, max: 2 });
+  });
+
   it("weights any model once an uncertainty column is chosen", () => {
     const model = createModel();
     model.uncertaintyColumnIndexProperty.value = 3;

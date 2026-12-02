@@ -65,6 +65,16 @@ describe("functions across rows", () => {
     expect(table("t,v\n0,0\n1,2\n2,4\n4,4\n", "integral(C2, C1)")).toEqual([0, 1, 4, 12]);
   });
 
+  it("recalculates derivatives and integrals when a measurement is deleted", () => {
+    let dataset = parseTable("t,x\n0,0\n1,1\n2,4\n3,9").dataset;
+    dataset = setCalculatedColumn(dataset, 2, "Velocity", "", "derivative(C2, C1)");
+    dataset = setCalculatedColumn(dataset, 3, "Area", "", "integral(C2, C1)");
+    dataset = deleteRow(dataset, 1);
+    expect(dataset.columns[2]?.values).toEqual([2, 3, 5]);
+    expect(dataset.columns[3]?.values).toEqual([0, 4, 10.5]);
+    expect(dataset.columns[3]?.texts).toEqual(["0", "4", "10.5"]);
+  });
+
   it("leaves a row blank when it or a neighbour is missing, without breaking the integral", () => {
     expect(table("t,x\n0,0\n1,\n2,4\n3,9\n", "derivative(C2, C1)")).toEqual([Number.NaN, Number.NaN, Number.NaN, 5]);
     expect(table("t,v\n0,2\n1,\n2,2\n3,2\n", "integral(C2, C1)")).toEqual([0, Number.NaN, 4, 6]);

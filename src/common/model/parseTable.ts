@@ -211,9 +211,10 @@ function isSingleDecimalCommaColumn(rows: readonly (readonly string[])[]): boole
 
 /**
  * Lines above the table — a title, the name of the logger — are narrower than the
- * table itself. Counts the leading rows narrower than the most common width.
+ * table itself. A row with enough fields or any measurement starts the table,
+ * even if some cells are blank or missing.
  */
-function countPreamble(rows: readonly (readonly string[])[]): number {
+function countPreamble(rows: readonly (readonly string[])[], decimalComma: boolean): number {
   const tally = new Map<number, number>();
   for (const row of rows) {
     const width = widthOf(row);
@@ -230,7 +231,9 @@ function countPreamble(rows: readonly (readonly string[])[]): number {
   if (common < 2) {
     return 0;
   }
-  const first = rows.findIndex((row) => widthOf(row) >= common);
+  const first = rows.findIndex(
+    (row) => row.length >= common || row.some((cell) => Number.isFinite(parseNumber(cell, decimalComma))),
+  );
   return Math.max(first, 0);
 }
 
@@ -276,7 +279,10 @@ export function parseTable(input: string, options: ParseOptions = {}): ParsedTab
     decimalComma = true;
   }
 
-  const skippedLines = Math.min(options.skippedLines ?? countPreamble(rows), Math.max(rows.length - 1, 0));
+  const skippedLines = Math.min(
+    options.skippedLines ?? countPreamble(rows, decimalComma),
+    Math.max(rows.length - 1, 0),
+  );
   rows = rows.slice(skippedLines);
 
   const columnCount = rows.reduce((widest, row) => Math.max(widest, widthOf(row)), 0);

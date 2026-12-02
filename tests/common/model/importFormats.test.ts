@@ -51,6 +51,19 @@ describe("lines around the table", () => {
     ]);
   });
 
+  it.each(["0,\n1,1\n2,4", "0\n1,1\n2,4", "0;\n1;1\n2;4", "0\t\n1\t1\n2\t4"])(
+    "keeps the first headerless measurement when its second cell is missing (%j)",
+    (text) => {
+      const { dataset, skippedLines, hasHeader } = parseTable(text);
+      expect(skippedLines).toBe(0);
+      expect(hasHeader).toBe(false);
+      expect(dataset.columns.map((column) => column.values)).toEqual([
+        [0, 1, 2],
+        [Number.NaN, 1, 4],
+      ]);
+    },
+  );
+
   it("reads a units row under the header", () => {
     const parsed = parseTable("Time,Position\ns,(m)\n0,1\n1,2\n");
     expect(parsed.hasUnitsRow).toBe(true);

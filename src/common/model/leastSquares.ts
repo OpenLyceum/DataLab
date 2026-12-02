@@ -74,6 +74,8 @@ export type FitSuccess = {
   readonly model: FitModelValue;
   /** Model coefficients, with the fixed reference x appended for an exponential fit. */
   readonly parameters: readonly number[];
+  /** Predicts at x using the same coefficients and coordinates as the residuals. */
+  readonly predict: (x: number) => number;
   /** Parameter uncertainty from supplied σ, or from residual scatter when n > p. */
   readonly standardErrors: readonly number[] | null;
   /** Number of points used. */
@@ -161,7 +163,9 @@ export function validUncertainty(sigma: number | undefined): sigma is number {
   return sigma !== undefined && Number.isFinite(sigma) && sigma > 0;
 }
 
-/** Evaluates a fitted model at x. */
+/** Evaluates the published equation directly, also used by tests that supply known coefficients.
+ * @internal Use the fit result's `predict` function for fitted data.
+ */
 export function evaluateFit(model: FitModelValue, parameters: readonly number[], x: number): number {
   if (model === FitModel.EXPONENTIAL) {
     const [amplitude, rate, reference] = parameters as readonly [number, number, number];
@@ -174,10 +178,13 @@ export function evaluateFit(model: FitModelValue, parameters: readonly number[],
     return evaluateCurve(model, parameters, x);
   }
   const predictor = model === FitModel.LOGARITHMIC ? Math.log(x) : x;
-  const powers = MODEL_POWERS[model];
+  return evaluatePowers(parameters, MODEL_POWERS[model], predictor);
+}
+
+function evaluatePowers(parameters: readonly number[], powers: readonly number[], x: number): number {
   let y = 0;
   for (let j = 0; j < powers.length; j++) {
-    y += (parameters[j] as number) * predictor ** (powers[j] as number);
+    y += (parameters[j] as number) * x ** (powers[j] as number);
   }
   return y;
 }
@@ -266,6 +273,7 @@ function fitNonlinear(
     ok: true,
     model,
     parameters,
+    predict: (x) => evaluateFit(model, parameters, x),
     standardErrors,
     count,
     degreesOfFreedom,
@@ -311,15 +319,6 @@ export function fitModel(
   return fitLinearInParameters(model, xs, ys, uncertainties);
 }
 
-function linearPredictor(model: keyof typeof MODEL_POWERS, xs: readonly number[]) {
-  const reciprocal = reciprocalPower(model);
-  if (reciprocal !== null) {
-    return { powers: MODEL_POWERS.linear, predictors: xs.map((x) => x ** reciprocal) };
-  }
-  const predictors = model === FitModel.LOGARITHMIC ? xs.map(Math.log) : xs;
-  return { powers: MODEL_POWERS[model], predictors };
-}
-
 function fitLinearInParameters(
   model: keyof typeof MODEL_POWERS,
   xs: readonly number[],
@@ -327,7 +326,11 @@ function fitLinearInParameters(
   uncertainties?: readonly number[],
 ): FitResult {
   const n = Math.min(xs.length, ys.length);
-  const { powers, predictors } = linearPredictor(model, xs.slice(0, n));
+  const reciprocal = reciprocalPower(model);
+  const predictor = (x: number) =>
+    reciprocal !== null ? x ** reciprocal : model === FitModel.LOGARITHMIC ? Math.log(x) : x;
+  const powers = reciprocal === null ? MODEL_POWERS[model] : MODEL_POWERS.linear;
+  const predictors = xs.slice(0, n).map(predictor);
   const p = powers.length;
   const hasIntercept = powers.includes(0);
   const fail = (reason: FitFailureReasonValue): FitFailure => ({ ok: false, model, reason, required: p, count: n });
@@ -354,15 +357,15 @@ function fitLinearInParameters(
   for (let i = 0; i < n; i++) {
     scale = Math.max(scale, Math.abs((predictors[i] as number) - centre));
   }
+  const normalize = (value: number) => (value - centre) / scale;
 
   const design: number[][] = [];
   const rhs: number[] = [];
   for (let i = 0; i < n; i++) {
-    const t = ((predictors[i] as number) - centre) / scale;
+    const t = normalize(predictors[i] as number);
     design.push(powers.map((power) => t ** power));
     rhs.push(ys[i] as number);
   }
-  const original = design.map((row) => [...row]);
 
   // Normalize inverse standard deviations before scaling the QR rows.
   const sigmaMin = uncertainties?.reduce((min, sigma) => Math.min(min, sigma), Number.POSITIVE_INFINITY);
@@ -375,17 +378,18 @@ function fitLinearInParameters(
   }
   // Coefficients of the scaled variable t.
   const scaled = backSubstitute(design, rhs, p);
+  const evaluateScaled = (value: number) => evaluatePowers(scaled, powers, normalize(value));
+  const predict = (x: number) => {
+    const value = predictor(x);
+    return Number.isFinite(value) ? evaluateScaled(value) : Number.NaN;
+  };
 
   // Residuals from the scaled model, which is the well-conditioned one.
   const residuals = new Array<number>(n);
   let sumSquaredResiduals = 0;
   let meanY = 0;
   for (let i = 0; i < n; i++) {
-    let predicted = 0;
-    for (let j = 0; j < p; j++) {
-      predicted += ((original[i] as number[])[j] as number) * (scaled[j] as number);
-    }
-    const residual = (ys[i] as number) - predicted;
+    const residual = (ys[i] as number) - evaluateScaled(predictors[i] as number);
     residuals[i] = residual;
     sumSquaredResiduals += residual * residual;
     meanY += (ys[i] as number) / n;
@@ -419,6 +423,7 @@ function fitLinearInParameters(
     ok: true,
     model,
     parameters,
+    predict,
     standardErrors,
     count: n,
     degreesOfFreedom,

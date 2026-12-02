@@ -111,7 +111,7 @@ export class DataLabModel implements TModel {
 
   private readonly fitInputsProperty: Property<FitInputs>;
   private batchDepth = 0;
-  private reindexingXAxis = false;
+  private settingTableAxes = false;
 
   public constructor() {
     this.datasetProperty = new Property<Dataset>(restoreDataset() ?? parseTable(sampleCsv).dataset);
@@ -160,15 +160,14 @@ export class DataLabModel implements TModel {
     this.xColumnIndexProperty.lazyLink(() => this.clearPinnedFit());
     this.yColumnIndexProperty.lazyLink(() => {
       this.clearPinnedFit();
-      const range = this.rangeProperty.value;
-      if (range?.y) {
-        this.setRange(range.min, range.max);
+      if (!this.settingTableAxes) {
+        this.clearYRange();
       }
     });
 
     // A range is in the units of the x column, so it does not survive a change of x column.
     this.xColumnIndexProperty.lazyLink(() => {
-      if (!this.reindexingXAxis) {
+      if (!this.settingTableAxes) {
         this.clearRange();
       }
     });
@@ -288,11 +287,26 @@ export class DataLabModel implements TModel {
   }
 
   private restore(snapshot: TableSnapshot): void {
+    const previous = this.datasetProperty.value;
+    const keepsAxis = (before: number, after: number) => {
+      const beforeValues = previous.columns[before]?.values;
+      const afterValues = snapshot.dataset.columns[after]?.values;
+      if (beforeValues === afterValues) {
+        return true;
+      }
+      // Ordinary edits replace the values at the same index. When either values array
+      // survives at a different index, this slot has switched to another column.
+      return (
+        before === after &&
+        !snapshot.dataset.columns.some((column) => column.values === beforeValues) &&
+        !previous.columns.some((column) => column.values === afterValues)
+      );
+    };
+    const keepX = keepsAxis(this.xColumnIndexProperty.value, snapshot.xColumn);
+    const keepY = keepsAxis(this.yColumnIndexProperty.value, snapshot.yColumn);
     this.batch(() => {
       this.datasetProperty.value = snapshot.dataset;
-      // A range is in the units of the x column; it is cleared if that column changes.
-      this.xColumnIndexProperty.value = snapshot.xColumn;
-      this.yColumnIndexProperty.value = snapshot.yColumn;
+      this.setTableAxes(snapshot.xColumn, snapshot.yColumn, keepX, keepY);
       this.uncertaintyColumnIndexProperty.value = snapshot.uncertaintyColumn;
     });
   }
@@ -435,19 +449,27 @@ export class DataLabModel implements TModel {
       .map((column, index) => (isNumericColumn(column) ? index : -1))
       .filter((i) => i >= 0);
     const keepX = numeric.includes(xIndex);
+    const keepY = numeric.includes(yIndex);
     const nextX = keepX ? xIndex : (numeric[0] ?? -1);
-    const nextY = numeric.includes(yIndex) ? yIndex : (numeric.find((i) => i !== nextX) ?? nextX);
+    const nextY = keepY ? yIndex : (numeric.find((i) => i !== nextX) ?? nextX);
+    this.datasetProperty.value = dataset;
+    this.setTableAxes(nextX, nextY, keepX, keepY);
+  }
+
+  /** Table edits can move a selected column to a new index without changing the axis. */
+  private setTableAxes(xIndex: number, yIndex: number, keepX: boolean, keepY: boolean): void {
     if (!keepX) {
       this.clearRange();
+    } else if (!keepY) {
+      this.clearYRange();
     }
-    this.datasetProperty.value = dataset;
-    this.reindexingXAxis = keepX;
+    this.settingTableAxes = true;
     try {
-      this.xColumnIndexProperty.value = nextX;
+      this.xColumnIndexProperty.value = xIndex;
+      this.yColumnIndexProperty.value = yIndex;
     } finally {
-      this.reindexingXAxis = false;
+      this.settingTableAxes = false;
     }
-    this.yColumnIndexProperty.value = nextY;
   }
 
   /** Sets the range from two bounds in either order. */
@@ -459,6 +481,13 @@ export class DataLabModel implements TModel {
 
   public clearRange(): void {
     this.rangeProperty.value = null;
+  }
+
+  private clearYRange(): void {
+    const range = this.rangeProperty.value;
+    if (range?.y) {
+      this.setRange(range.min, range.max);
+    }
   }
 
   /** The x values that carry a valid point, sorted and without repeats — the keyboard steps through these. */
