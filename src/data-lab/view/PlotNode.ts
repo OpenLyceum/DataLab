@@ -245,6 +245,7 @@ export class PlotNode extends Node {
 
     // ── Sweep a new range across empty plot area ──────────────────────────────
     // With Shift held, the same drag pans both axes instead.
+    // Pointer-only: the keyboard path is the two focusable edge handles above (arrow/Page/Home/End).
     let sweepStart = 0;
     let sweepY = 0;
     let isPanning = false;
@@ -286,6 +287,7 @@ export class PlotNode extends Node {
     frame.chartRectangle.addInputListener(sweepListener);
 
     // ── Drag the band to move the whole range ─────────────────────────────────
+    // Pointer-only: from the keyboard, move each edge handle in turn.
     let grabOffset = 0;
     let grabWidth = 0;
     const bandListener = new DragListener({
