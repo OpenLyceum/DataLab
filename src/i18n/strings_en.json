@@ -165,8 +165,6 @@
       "currentDetails": "{{status}} {{model}} fit.",
       "controls": {
         "dataTable": "Data table",
-        "plot": "Graph of the data and the fit",
-        "residualPlot": "Graph of the residuals",
         "rangeStart": "Range start",
         "rangeEnd": "Range end",
         "rangeHelp": "Use the left and right arrow keys to move to the next data point. Hold Shift for fine steps.",

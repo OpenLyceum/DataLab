@@ -2,14 +2,16 @@
  * DataLabKeyboardHelpContent.ts
  *
  * Content for the keyboard-help dialog (the "?" button in the navigation bar).
- * The left column documents exactly the keys PlotNode binds on the two edges of
- * the selected range; the right column is the standard button and radio-button help.
+ * The left column documents the range-edge keys bound by PlotNode and combo-box
+ * navigation for the fit-model chooser; the right column is the standard button
+ * and radio-button help.
  */
 
 import type { TReadOnlyProperty } from "scenerystack/axon";
 import { HotkeyData, type OneKeyStroke } from "scenerystack/scenery";
 import {
   BasicActionsKeyboardHelpSection,
+  ComboBoxKeyboardHelpSection,
   KeyboardHelpSection,
   KeyboardHelpSectionRow,
   TwoColumnKeyboardHelpContent,
@@ -32,6 +34,6 @@ export class DataLabKeyboardHelpContent extends TwoColumnKeyboardHelpContent {
       row(["home", "end"], strings.moveToEndsStringProperty),
     ]);
 
-    super([rangeSection], [new BasicActionsKeyboardHelpSection()]);
+    super([rangeSection, new ComboBoxKeyboardHelpSection()], [new BasicActionsKeyboardHelpSection()]);
   }
 }

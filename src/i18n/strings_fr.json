@@ -165,8 +165,6 @@
       "currentDetails": "{{status}} Ajustement {{model}}.",
       "controls": {
         "dataTable": "Tableau de données",
-        "plot": "Graphique des données et de l'ajustement",
-        "residualPlot": "Graphique des résidus",
         "rangeStart": "Début de l'intervalle",
         "rangeEnd": "Fin de l'intervalle",
         "rangeHelp": "Utilisez les flèches gauche et droite pour passer au point suivant. Maintenez Maj pour des pas fins.",
