@@ -39,6 +39,9 @@ rᵢ = yᵢ − f(xᵢ). Every point has equal weight and x is taken as exact.
 Numerically, x is shifted to its mean and scaled to [−1, 1] (the proportional
 model is only scaled), the design matrix is factored by Householder QR, and the
 coefficients are mapped back to powers of x. The normal equations are not used.
+Plotted curves and exported `fit_value` predictions are evaluated directly in
+those shifted, scaled coordinates — matching the residuals numerically even for
+large-offset polynomials such as NIST's Pontius dataset.
 
 With n points and p parameters:
 
@@ -49,7 +52,8 @@ With n points and p parameters:
 | R² | 1 − Σ rᵢ² / Σ (yᵢ − ȳ)² | n > p, the model has an intercept, y is not constant |
 
 Parameters are displayed rounded to two significant figures of their standard
-error; exports carry full precision.
+error (with significant figures counted after rounding so carries across a power
+of ten do not leave an extra digit); exports carry full precision.
 
 ## When there is no fit
 
@@ -160,7 +164,9 @@ in table order; the first and last rows use their one neighbour. A row is blank
 when it or a neighbour is blank, or when the neighbours share an x.
 `integral(y, x)` is the running trapezoid sum from the first usable row; blank
 rows are blank and do not interrupt the sum. Both take any expression as
-arguments, so `derivative(derivative(C2, C1), C1)` is an acceleration.
+arguments, so `derivative(derivative(C2, C1), C1)` is an acceleration. Deleting
+a row recalculates calculated columns so neighbour-dependent formulas stay
+accurate around the removed row.
 
 ## Reduced χ² caution
 

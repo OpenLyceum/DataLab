@@ -4,16 +4,27 @@
 
 ```
 src/common/model/     pure TypeScript, no SceneryStack imports
-  Dataset.ts          table + immutable edits
+  Dataset.ts          table + immutable edits + formula recalculation
+  columnFormula.ts    calculated-column grammar, derivative() and integral()
   parseTable.ts       CSV / paste → Dataset
+  decodeText.ts       UTF-16 / UTF-8 / Windows-1252 byte decoding
   includedRows.ts     range → row indices
-  leastSquares.ts     QR fit, statistics, failure reasons
+  leastSquares.ts     Householder-QR fit, dispatch to nonlinear fits, statistics, failure reasons
+  qr.ts               Householder QR, back-substitution, rank test, covariance
+  exponentialFit.ts   Levenberg–Marquardt exponential solver
+  curveModels.ts, profiledFit.ts  variable-projection nonlinear fits (QR + Nelder–Mead)
+  rangeAnalysis.ts    statistics, slope and signed area of the selected range
   formatFit.ts        units and rounding
   exportCsv.ts        Dataset + fit → CSV
-src/common/view/      ChartFrameNode (bamboo), PointsCanvasNode, fileIO
-src/data-lab/model/   DataLabModel: Properties and the derived chain
-src/data-lab/view/    PlotNode, ResidualPlotNode, DataTableNode, ResultsPanel,
-                      fitText, DataLabScreenView
+src/common/sensors/   pascoSmartCart.ts (Web Bluetooth Smart Cart position capture)
+src/common/view/      ChartFrameNode (bamboo), axisRange, GraphGestures, PointsCanvasNode,
+                      fileIO, openDialog, createOption
+src/data-lab/model/   DataLabModel, RunWorkspace, sessionFile, datasetStorage, workspaceStorage
+src/data-lab/view/    GraphView, PlotNode, ResidualPlotNode, DataTableNode, RangeControls,
+                      RunControls, ResultsPanel, ButtonTooltip, createIconButton, icons,
+                      fitText, reviewImport, DataLabScreenView, …
+src/preferences/      DataLabPreferencesModel, DataLabPreferencesNode, dataLabQueryParameters
+                      (?showResiduals, boolean, default true)
 ```
 
 Data flows one way:
@@ -37,17 +48,25 @@ Pop-ups are native `<dialog>` elements built by `openDialog()`.
 
 Table details worth knowing:
 
-- The DOM is rebuilt only when the row or column count changes; otherwise cell
-  text is patched in place and the focused input is left alone.
-- Each row has a delete button. Each column's remove button (and, for a
-  calculated column, its ƒx button) sits on a line under the column name, so the
-  name gets the column's full width and two columns fit without sideways
-  scrolling. The table keeps at least one column so students can continue
-  entering data.
+- The DOM is rebuilt only when the row count, column count, or calculated-column
+  layout (which columns hold formulas) changes; otherwise cell text is patched
+  in place and the focused input is left alone. Rebuilding on formula-layout
+  changes keeps each column's ƒx button in sync across run switches, session
+  loads, and undo of same-size tables.
+- Each row has a delete button (`deleteRow()` recalculates formula columns so
+  neighbour-dependent formulas like `derivative()` and `integral()` do not stay
+  stale). `recalculateColumns()` preserves unchanged column arrays so editing an
+  unrelated cell does not refit a plotted calculated column. Each column's
+  remove button (and, for a calculated column, its ƒx button) sits on a line
+  under the column name, so the name gets the column's full width and two
+  columns fit without sideways scrolling. The table keeps at least one column so
+  students can continue entering data.
 - A cell commits on `change` (blur or Enter). Enter and ↓ move down, ↑ moves up,
   Escape restores the model's text.
-- A paste containing a tab or newline is treated as a block and written through
-  `pasteBlock()`; a single value pastes natively.
+- A paste containing a tab or newline is treated as a block: the focused input
+  blurs while suppressing its `change` listener (discarding any uncommitted
+  draft), `pasteBlock()` writes the block, and focus returns to the anchor cell.
+  A single value pastes natively.
 - 1000 rows are rendered at a time, with a pager under the table when there are
   more. All rows are still plotted and fitted.
 
@@ -105,20 +124,66 @@ Zoom and pan (`GraphGestures.ts`, used by both graphs):
 
 A second finger abandons a one-finger range gesture and restores the range it
 started from. The two pinch pointers are attached to the pinch listener so no
-`DragListener` can snag them.
+`DragListener` can snag them. Wheel, pinch, and axis-drag gestures are
+pointer/touch-only; the **Auto scale** and **Zoom to range** buttons provide the
+keyboard path for view framing.
 
 Range gestures in `PlotNode`: drag on empty plot area sweeps a new range; drag an
 edge resizes (the opposite bound is fixed for the whole gesture, so edges may
-cross); drag the band moves it. Keyboard steps use the sorted distinct x values of
-the valid points.
+cross); drag the band moves it. Sweeping on empty area and dragging the band are
+pointer-only; the keyboard paths are the two focusable range edge handles
+(arrows, Shift+arrows, Page Up/Down, Home/End stepping through the sorted
+distinct x values of the valid points) and the numeric fields in
+`RangeControls.ts`. In rectangle mode, `RangeControls.ts` preserves a lone typed
+y bound in its field until the opposite y bound is entered to complete the
+rectangle.
+
+Both `PlotNode` and `exportCsv.ts` evaluate fitted values via
+`FitSuccess.predict(x)` rather than re-expanding raw polynomial powers, so
+plotted curves and exported `fit_value` columns match the residuals numerically
+in the same shifted/scaled coordinates.
+
+## Parsing, storage validation, and preferences
+
+- **Preamble detection** (`parseTable.ts`): `countPreamble()` skips leading
+  narrower lines (titles, logger headers) and starts the table at the first row
+  with enough fields or any finite number, even when some cells are blank.
+- **Load-time validation** (`datasetStorage.ts`, `sessionFile.ts`): saved
+  datasets and JSON session files are structurally validated at load time
+  (record shape, safe integer row counts, column/exclusion bounds, valid formula
+  compilation, valid axis/uncertainty indices, finite ordered ranges, and legacy
+  `weightedLinear` → `linear` migration); invalid payloads are rejected rather
+  than partially applied.
+- **Preferences** (`src/preferences/`): `DataLabPreferencesModel` exposes
+  `showResidualsProperty`, initialized from `?showResiduals` (default `true`)
+  and toggled under Preferences → Simulation (`DataLabPreferencesNode`).
 
 ## Deviations from the original plan
 
 - **No PapaParse.** A decimal-comma file needs the delimiter chosen before
   tokenizing, which left the library only the quote handling — about fifty lines.
   The fleet's single runtime dependency (`scenerystack`) is kept.
-- **Own Householder QR** rather than `dot/Matrix`, so the fit engine has no
-  SceneryStack import and with p ≤ 3 needs no general matrix class.
+- **Own Householder QR** (`qr.ts`) rather than `dot/Matrix`, keeping the fit
+  engine free of SceneryStack imports across all linear-in-parameters models and
+  variable-projection subproblems (up to 7 linear terms for the 3-harmonic sine
+  series).
+
+## Lifetime and testing
+
+Data Lab builds its model and screen view once for the lifetime of the page, so
+no class implements `dispose()` and `describeDisposalLeaks` in
+`tests/memory-leak.test.ts` is intentionally empty. That suite instead verifies
+WeakRef garbage collection for dropped `DataLabModel`,
+`DataLabPreferencesModel`, and `GraphView` instances, and asserts flat listener
+counts on model, color, and string Properties across repeated edits in
+`DataLabModel`, `PlotNode`, `ResidualPlotNode`, and `DataTableNode`.
+
+Requires Node 26 (`engines.node` / `devEngines.runtime`). Run:
+
+- `npm run lint && npm run check && npm run check:architecture && npm test && npm run build`
+- `npm run test:browser` — end-to-end Chromium workflow (`tests/browser/workflow.spec.ts`)
+- `npm run test:soak` — headless and browser memory soaks (`tests/soak/headless.soak.ts`, `tests/soak/browser.spec.ts`)
+- `npm run test:fuzz` / `npm run test:fuzz:quick` — joist `?fuzz` smoke (`tests/fuzz/fuzz.spec.ts`)
 
 ## Roadmap
 
