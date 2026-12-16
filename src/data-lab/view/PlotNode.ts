@@ -164,6 +164,8 @@ export class PlotNode extends Node {
       // The bound this handle does not own stays put for the whole gesture, so the
       // two edges can cross without the drag jumping to the other one.
       let anchor = 0;
+      // Pointer-only: the KeyboardListener below is the keyboard path. It snaps to data points and
+      // binds Page Up/Down and Home/End, which a KeyboardDragListener cannot express.
       const handleListener = new DragListener({
         start: () => {
           beginRangeGesture();

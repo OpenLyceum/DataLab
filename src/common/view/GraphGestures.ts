@@ -91,6 +91,7 @@ export function installGraphGestures(
     }),
   );
   if (options.zoomsY) {
+    // Pointer-only, like the x strip above: the keyboard path is the range fields and Auto scale.
     frame.yAxisStrip.addInputListener(
       new DragListener({
         start: (event) => {
