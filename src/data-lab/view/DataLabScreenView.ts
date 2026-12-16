@@ -18,6 +18,7 @@ import { HBox, Node, RichText, Text, VBox } from "scenerystack/scenery";
 import { ResetAllButton } from "scenerystack/scenery-phet";
 import { ScreenView, type ScreenViewOptions } from "scenerystack/sim";
 import { Checkbox } from "scenerystack/sun";
+import { Utterance } from "scenerystack/utterance-queue";
 import { FLAT_RESET_ALL_BUTTON_OPTIONS } from "../../common/DataLabButtonOptions.js";
 import DataLabColors from "../../DataLabColors.js";
 import {
@@ -80,6 +81,7 @@ export class DataLabScreenView extends ScreenView {
     const graphView = this.graphView;
 
     const labels = StringManager.getInstance().getLabels();
+    const a11y = StringManager.getInstance().getDataLabA11yStrings();
     const bounds = this.layoutBounds;
     const textOptions = { font: FONTS.CONTROL, fill: DataLabColors.textColorProperty };
 
@@ -297,6 +299,43 @@ export class DataLabScreenView extends ScreenView {
         ],
       }),
     );
+
+    // ── Accessibility: context responses ──────────────────────────────────────
+    const fitUtterance = new Utterance();
+    const onFitTextChange = (fitText: { readonly modelName: string; readonly status: string }) => {
+      fitUtterance.alert = fillPattern(a11y.responses.fitUpdatedStringProperty.value, {
+        model: fitText.modelName,
+        status: fitText.status,
+      });
+      this.addAccessibleContextResponse(fitUtterance);
+    };
+    fitTextProperty.lazyLink(onFitTextChange);
+
+    const pinUtterance = new Utterance();
+    const onPinChange = (pin: unknown) => {
+      pinUtterance.alert = pin
+        ? a11y.responses.fitPinnedStringProperty.value
+        : a11y.responses.pinRemovedStringProperty.value;
+      this.addAccessibleContextResponse(pinUtterance);
+    };
+    model.pinnedFitProperty.lazyLink(onPinChange);
+
+    const rangeUtterance = new Utterance();
+    const onRangeChange = (range: unknown) => {
+      if (range === null) {
+        rangeUtterance.alert = a11y.responses.rangeClearedStringProperty.value;
+        this.addAccessibleContextResponse(rangeUtterance);
+      }
+    };
+    model.rangeProperty.lazyLink(onRangeChange);
+
+    this.addDisposable({
+      dispose: () => {
+        fitTextProperty.unlink(onFitTextChange);
+        model.pinnedFitProperty.unlink(onPinChange);
+        model.rangeProperty.unlink(onRangeChange);
+      },
+    });
   }
 
   /** Resets view-side state. The table is kept; see DataLabModel.reset(). */

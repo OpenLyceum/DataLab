@@ -184,6 +184,12 @@
         "moveFine": "Move in fine steps",
         "moveTenPoints": "Move ten data points",
         "moveToEnds": "Move to first or last point"
+      },
+      "responses": {
+        "fitUpdated": "{{model}} fit updated. {{status}}.",
+        "fitPinned": "Current fit pinned for comparison.",
+        "pinRemoved": "Pinned fit removed.",
+        "rangeCleared": "Selection range cleared."
       }
     }
   },

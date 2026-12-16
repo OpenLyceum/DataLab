@@ -184,6 +184,12 @@
         "moveFine": "Déplacer par petits pas",
         "moveTenPoints": "Déplacer de dix points",
         "moveToEnds": "Aller au premier ou au dernier point"
+      },
+      "responses": {
+        "fitUpdated": "Ajustement {{model}} mis à jour. {{status}}.",
+        "fitPinned": "Ajustement actuel épinglé pour comparaison.",
+        "pinRemoved": "Ajustement épinglé retiré.",
+        "rangeCleared": "Intervalle de sélection effacé."
       }
     }
   },
