@@ -344,10 +344,22 @@ export class DataLabModel implements TModel {
     // Undoing a column delete moves the axis columns back without replacing them.
     // Structural edits keep each surviving column's values array, so identity tells.
     const current = this.datasetProperty.value;
-    const sameColumn = (property: NumberProperty, index: number) =>
-      property.value === index || current.columns[property.value]?.values === snapshot.dataset.columns[index]?.values;
-    const sameX = sameColumn(this.xColumnIndexProperty, snapshot.xColumn);
-    const sameY = sameColumn(this.yColumnIndexProperty, snapshot.yColumn);
+    const sameColumn = (before: number, after: number) => {
+      const beforeValues = current.columns[before]?.values;
+      const afterValues = snapshot.dataset.columns[after]?.values;
+      if (beforeValues === afterValues) {
+        return true;
+      }
+      // Ordinary edits replace the values at the same index. When either values array
+      // survives at a different index, this slot has switched to another column.
+      return (
+        before === after &&
+        !snapshot.dataset.columns.some((column) => column.values === beforeValues) &&
+        !current.columns.some((column) => column.values === afterValues)
+      );
+    };
+    const sameX = sameColumn(this.xColumnIndexProperty.value, snapshot.xColumn);
+    const sameY = sameColumn(this.yColumnIndexProperty.value, snapshot.yColumn);
     this.batch(() => {
       this.datasetProperty.value = snapshot.dataset;
       this.setAxisColumn(this.xColumnIndexProperty, this.xColumnReplacedEmitter, snapshot.xColumn, sameX);
