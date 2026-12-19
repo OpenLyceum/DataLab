@@ -1,12 +1,12 @@
+import { StringUtils } from "scenerystack/phetcommon";
 import { createColumn, type Dataset } from "../../common/model/Dataset.js";
 import { canCapturePasco, connectSmartCart } from "../../common/sensors/pascoSmartCart.js";
 import { openDialog } from "../../common/view/openDialog.js";
 import { PASCO } from "../../DataLabConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
-import { fillPattern } from "./fillPattern.js";
 
 export function capturePasco(onCapture: (data: Dataset, name: string) => void): void {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   let controller: AbortController | undefined;
   let closed = false;
   const { body, button, close, show } = openDialog(labels.capturePascoStringProperty.value, {
@@ -57,7 +57,7 @@ export function capturePasco(onCapture: (data: Dataset, name: string) => void): 
         }
         times.push(String((received - origin) / PASCO.MILLISECONDS_PER_SECOND));
         positions.push(String(position));
-        status.textContent = fillPattern(labels.pascoSamplesStringProperty.value, { count: times.length });
+        status.textContent = StringUtils.fillIn(labels.pascoSamplesStringProperty.value, { count: times.length });
         await new Promise<void>((resolve) =>
           // biome-ignore lint/plugin/no-native-timer: async host/hardware delay (not sim step)
           setTimeout(resolve, Math.max(0, PASCO.INTERVAL_MS - (performance.now() - sent))),
@@ -74,7 +74,7 @@ export function capturePasco(onCapture: (data: Dataset, name: string) => void): 
       if (endedByDisconnect) {
         status.textContent = labels.pascoFailedStringProperty.value;
       } else if (times.length > 0 && (captureStopped || times.length === PASCO.MAX_SAMPLES)) {
-        status.textContent = fillPattern(labels.pascoSamplesStringProperty.value, { count: times.length });
+        status.textContent = StringUtils.fillIn(labels.pascoSamplesStringProperty.value, { count: times.length });
       }
       start.disabled = times.length > 0;
     }

@@ -14,6 +14,7 @@
 
 import { Multilink, StringProperty } from "scenerystack/axon";
 import { type EmptySelfOptions, optionize } from "scenerystack/phet-core";
+import { StringUtils } from "scenerystack/phetcommon";
 import { HBox, Node, RichText, Text, VBox } from "scenerystack/scenery";
 import { ResetAllButton } from "scenerystack/scenery-phet";
 import { ScreenView, type ScreenViewOptions } from "scenerystack/sim";
@@ -43,7 +44,6 @@ import { createImportExportControls } from "./createImportExportControls.js";
 import { DataLabScreenSummaryContent } from "./DataLabScreenSummaryContent.js";
 import { DataTableNode } from "./DataTableNode.js";
 import { escapeMarkup } from "./escapeMarkup.js";
-import { fillPattern } from "./fillPattern.js";
 import { createFitTextProperty, pinnedFitText } from "./fitText.js";
 import { GraphView } from "./GraphView.js";
 import { Icons } from "./icons.js";
@@ -80,7 +80,7 @@ export class DataLabScreenView extends ScreenView {
     this.graphView = new GraphView(model);
     const graphView = this.graphView;
 
-    const labels = StringManager.getInstance().getLabels();
+    const labels = StringManager.getInstance().getLabelStrings();
     const a11y = StringManager.getInstance().getDataLabA11yStrings();
     const bounds = this.layoutBounds;
     const textOptions = { font: FONTS.CONTROL, fill: DataLabColors.textColorProperty };
@@ -202,7 +202,7 @@ export class DataLabScreenView extends ScreenView {
     Multilink.multilink(
       [fitTextProperty, graphView.hiddenCountProperty, labels.logHiddenStringProperty, this.messageProperty],
       (fitText, hidden, pattern, message) => {
-        const notice = hidden ? fillPattern(pattern, { count: hidden }) : "";
+        const notice = hidden ? StringUtils.fillIn(pattern, { count: hidden }) : "";
         statusText.string = fitText.status;
         logNotice.string = notice;
         const announcement = [fitText.status, notice, message].filter(Boolean).join(". ");
@@ -303,7 +303,7 @@ export class DataLabScreenView extends ScreenView {
     // ── Accessibility: context responses ──────────────────────────────────────
     const fitUtterance = new Utterance();
     const onFitTextChange = (fitText: { readonly modelName: string; readonly status: string }) => {
-      fitUtterance.alert = fillPattern(a11y.responses.fitUpdatedStringProperty.value, {
+      fitUtterance.alert = StringUtils.fillIn(a11y.responses.fitUpdatedStringProperty.value, {
         model: fitText.modelName,
         status: fitText.status,
       });

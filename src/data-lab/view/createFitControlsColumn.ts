@@ -51,7 +51,7 @@ export function createFitControlsColumn(
   extraActions: readonly Node[] = [],
   footer: readonly Node[] = [],
 ): FitControlsColumn {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   const a11y = StringManager.getInstance().getDataLabA11yStrings();
 
   const createSelect = (

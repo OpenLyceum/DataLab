@@ -20,6 +20,7 @@
  */
 
 import { Multilink } from "scenerystack/axon";
+import { StringUtils } from "scenerystack/phetcommon";
 import { DOM, Node } from "scenerystack/scenery";
 import { canDeleteColumn, columnLabel, type Dataset } from "../../common/model/Dataset.js";
 import { splitHeader, tokenize } from "../../common/model/parseTable.js";
@@ -28,7 +29,6 @@ import { TABLE } from "../../DataLabConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
 import type { DataLabModel } from "../model/DataLabModel.js";
 import { editCalculatedColumn } from "./editCalculatedColumn.js";
-import { fillPattern } from "./fillPattern.js";
 
 const CHECK_MARK = "✓";
 
@@ -40,7 +40,7 @@ export type DataTableNodeOptions = {
 export class DataTableNode extends Node {
   public constructor(model: DataLabModel, options: DataTableNodeOptions) {
     super();
-    const labels = StringManager.getInstance().getLabels();
+    const labels = StringManager.getInstance().getLabelStrings();
     const a11y = StringManager.getInstance().getDataLabA11yStrings();
 
     const wrapper = document.createElement("div");
@@ -178,7 +178,7 @@ export class DataTableNode extends Node {
         input.style.color = colors.text;
         input.setAttribute(
           "aria-label",
-          fillPattern(a11y.controls.columnHeaderStringProperty.value, { position: c + 1 }),
+          StringUtils.fillIn(a11y.controls.columnHeaderStringProperty.value, { position: c + 1 }),
         );
         input.addEventListener("change", () => {
           const { name, unit } = splitHeader(input.value);
@@ -193,7 +193,7 @@ export class DataTableNode extends Node {
         const tools = document.createElement("div");
         tools.style.cssText = "display: flex; justify-content: flex-end; gap: 2px; padding: 0 2px 2px;";
         const remove = removeButton(
-          fillPattern(a11y.controls.deleteColumnStringProperty.value, { position: c + 1 }),
+          StringUtils.fillIn(a11y.controls.deleteColumnStringProperty.value, { position: c + 1 }),
           () => {
             // Read the current size after the synchronous rebuild and keep focus in the table.
             model.deleteColumn(c);
@@ -229,7 +229,7 @@ export class DataTableNode extends Node {
         const actions = document.createElement("td");
         actions.style.cssText = cellStyle;
         actions.appendChild(
-          removeButton(fillPattern(a11y.controls.deleteRowStringProperty.value, { row: r + 1 }), () => {
+          removeButton(StringUtils.fillIn(a11y.controls.deleteRowStringProperty.value, { row: r + 1 }), () => {
             model.deleteRow(r);
             const remaining = model.datasetProperty.value.rowCount;
             if (remaining === 0) {
@@ -243,7 +243,10 @@ export class DataTableNode extends Node {
         exclusion.style.cssText = `${cellStyle} text-align: center;`;
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
-        checkbox.setAttribute("aria-label", fillPattern(a11y.controls.excludeRowStringProperty.value, { row: r + 1 }));
+        checkbox.setAttribute(
+          "aria-label",
+          StringUtils.fillIn(a11y.controls.excludeRowStringProperty.value, { row: r + 1 }),
+        );
         checkbox.addEventListener("change", () => model.setRowExcluded(r, checkbox.checked));
         exclusion.appendChild(checkbox);
         exclusionInputs.push(checkbox);
@@ -318,7 +321,7 @@ export class DataTableNode extends Node {
       pager.style.display = dataset.rowCount > TABLE.ROWS_PER_PAGE ? "flex" : "none";
       pager.style.color = colors.text;
       pager.style.borderTop = `1px solid ${colors.grid}`;
-      pageText.textContent = fillPattern(labels.tableRowsStringProperty.value, {
+      pageText.textContent = StringUtils.fillIn(labels.tableRowsStringProperty.value, {
         first: pageStart + 1,
         last: pageStart + cellInputs.length,
         total: dataset.rowCount,
@@ -359,7 +362,7 @@ export class DataTableNode extends Node {
           input.style.color = isInvalid ? colors.invalid : colors.text;
           input.setAttribute(
             "aria-label",
-            fillPattern(a11y.controls.cellStringProperty.value, { column: columnLabel(column), row: r + 1 }),
+            StringUtils.fillIn(a11y.controls.cellStringProperty.value, { column: columnLabel(column), row: r + 1 }),
           );
           input.setAttribute("aria-invalid", String(isInvalid));
         });

@@ -85,13 +85,18 @@ export class StringManager {
   }
 
   /** Visible labels, readout patterns and messages. */
-  public getLabels() {
+  public getLabelStrings() {
     return stringProperties.labels;
   }
 
   /** Accessibility strings for the Data Lab screen. */
   public getDataLabA11yStrings() {
     return stringProperties.a11y.dataLab;
+  }
+
+  /** Accessibility strings for every screen, one group per screen key. */
+  public getA11yStrings() {
+    return stringProperties.a11y;
   }
 
   /**

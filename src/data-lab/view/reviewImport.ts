@@ -28,7 +28,7 @@ export function reviewImport(
   defaultColumnName: (position: number) => string,
   onImport: (dataset: Dataset) => void,
 ): void {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   const { body, button, close, show } = openDialog(labels.importOptionsStringProperty.value, {
     maxWidth: "min(92vw, 40rem)",
   });

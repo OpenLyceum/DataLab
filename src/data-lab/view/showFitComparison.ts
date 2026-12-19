@@ -3,7 +3,7 @@ import { StringManager } from "../../i18n/StringManager.js";
 import { type FitText, fitSummary } from "./fitText.js";
 
 export function showFitComparison(current: FitText, pinned: FitText): void {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   const { body, button, close, show } = openDialog(labels.compareFitsStringProperty.value, { maxWidth: "90vw" });
   body.style.cssText = "display: flex; flex-wrap: wrap; gap: 1.5rem;";
   for (const [title, result] of [

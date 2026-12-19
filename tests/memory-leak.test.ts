@@ -109,7 +109,7 @@ describe("Data Lab memory leaks", () => {
 });
 
 describe("edits do not accumulate listeners", () => {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
 
   it("model edits leave the model's Property listeners unchanged", () => {
     const model = new DataLabModel();

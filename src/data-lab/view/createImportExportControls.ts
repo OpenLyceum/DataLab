@@ -7,6 +7,7 @@
  */
 
 import type { Property } from "scenerystack/axon";
+import { StringUtils } from "scenerystack/phetcommon";
 import { HBox, type Node } from "scenerystack/scenery";
 import type { Dataset } from "../../common/model/Dataset.js";
 import { exportCsv } from "../../common/model/exportCsv.js";
@@ -17,7 +18,6 @@ import { StringManager } from "../../i18n/StringManager.js";
 import type { DataLabModel } from "../model/DataLabModel.js";
 import { createIconButton } from "./createIconButton.js";
 import { editCalculatedColumn } from "./editCalculatedColumn.js";
-import { fillPattern } from "./fillPattern.js";
 import type { GraphView } from "./GraphView.js";
 import { Icons } from "./icons.js";
 import type { RunControls } from "./RunControls.js";
@@ -53,10 +53,10 @@ export function createImportExportControls(
   runs: RunControls,
   messageProperty: Property<string>,
 ): ImportExportControls {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
 
   const defaultColumnName = (position: number) =>
-    fillPattern(labels.defaultColumnNameStringProperty.value, { position });
+    StringUtils.fillIn(labels.defaultColumnNameStringProperty.value, { position });
   const fileUnreadable = () => {
     messageProperty.value = labels.fileReadFailedStringProperty.value;
   };

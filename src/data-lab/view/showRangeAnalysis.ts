@@ -5,7 +5,7 @@ import { StringManager } from "../../i18n/StringManager.js";
 import type { DataLabModel } from "../model/DataLabModel.js";
 
 export function showRangeAnalysis(model: DataLabModel): void {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   const x = model.xColumnProperty.value;
   const y = model.yColumnProperty.value;
   const results = analyzeRange(

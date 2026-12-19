@@ -5,7 +5,7 @@ import { StringManager } from "../../i18n/StringManager.js";
 import type { DataLabModel } from "../model/DataLabModel.js";
 
 export function editCalculatedColumn(model: DataLabModel, columnIndex?: number): void {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   const { columns } = model.datasetProperty.value;
   const index = columnIndex ?? columns.length;
   const column = columns[index];

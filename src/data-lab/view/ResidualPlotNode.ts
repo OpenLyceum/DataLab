@@ -29,7 +29,7 @@ export class ResidualPlotNode extends Node {
   public constructor(model: DataLabModel, graphView: GraphView, options: ResidualPlotNodeOptions) {
     super();
     const { viewWidth, viewHeight } = options;
-    const labels = StringManager.getInstance().getLabels();
+    const labels = StringManager.getInstance().getLabelStrings();
 
     const frame = new ChartFrameNode({
       viewWidth,

@@ -13,6 +13,7 @@
  */
 
 import type { Property, TReadOnlyProperty } from "scenerystack/axon";
+import { StringUtils } from "scenerystack/phetcommon";
 import { DOM, HBox, type Node } from "scenerystack/scenery";
 import { createColumn, type Dataset } from "../../common/model/Dataset.js";
 import { FitModel } from "../../common/model/leastSquares.js";
@@ -28,7 +29,6 @@ import { restoreWorkspace, saveWorkspace } from "../model/workspaceStorage.js";
 import { capturePasco } from "./capturePasco.js";
 import { createIconButton } from "./createIconButton.js";
 import { editRun } from "./editRun.js";
-import { fillPattern } from "./fillPattern.js";
 import type { GraphView } from "./GraphView.js";
 import { Icons } from "./icons.js";
 
@@ -50,8 +50,8 @@ export function createRunControls(
   preferences: DataLabPreferencesModel,
   messageProperty: Property<string>,
 ): RunControls {
-  const labels = StringManager.getInstance().getLabels();
-  const runName = (position: number) => fillPattern(labels.defaultRunStringProperty.value, { position });
+  const labels = StringManager.getInstance().getLabelStrings();
+  const runName = (position: number) => StringUtils.fillIn(labels.defaultRunStringProperty.value, { position });
 
   const captureRun = (): Session => ({
     ...model.fitSettings(),
@@ -155,7 +155,8 @@ export function createRunControls(
     runsChanged();
   };
   const newRunButton = createIconButton(Icons.newRun(), labels.newRunStringProperty, () => {
-    const columnName = (position: number) => fillPattern(labels.defaultColumnNameStringProperty.value, { position });
+    const columnName = (position: number) =>
+      StringUtils.fillIn(labels.defaultColumnNameStringProperty.value, { position });
     addRun(
       { columns: [createColumn(columnName(1), "", [""]), createColumn(columnName(2), "", [""])], rowCount: 1 },
       nextRunName(),
