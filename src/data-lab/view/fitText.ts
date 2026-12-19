@@ -1,3 +1,4 @@
+import { StringUtils } from "scenerystack/phetcommon";
 import { FIT_TEXT_SETTINGS } from "../../DataLabConstants.js";
 /**
  * fitText.ts
@@ -27,7 +28,6 @@ import {
 import { FIT_DISPLAY } from "../../DataLabConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
 import type { DataLabModel, PinnedFit } from "../model/DataLabModel.js";
-import { fillPattern } from "./fillPattern.js";
 
 export type FitText = {
   /** "Using 31 of 61 rows · Time from 0 s to 1.5 s". */
@@ -44,7 +44,7 @@ export type FitText = {
 
 /** The translated name of each model, as string Properties. */
 export function modelNameProperties(): Record<FitModelValue, TReadOnlyProperty<string>> {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   return {
     proportional: labels.proportionalStringProperty,
     linear: labels.linearStringProperty,
@@ -68,10 +68,10 @@ export function modelNameProperties(): Record<FitModelValue, TReadOnlyProperty<s
   };
 }
 
-type Labels = ReturnType<StringManager["getLabels"]>;
+type Labels = ReturnType<StringManager["getLabelStrings"]>;
 
 function yBounds(range: { min: number; max: number }, unit: string, labels: Labels): string {
-  return fillPattern(labels.rectangleBoundsStringProperty.value, {
+  return StringUtils.fillIn(labels.rectangleBoundsStringProperty.value, {
     min: withUnit(formatSignificant(range.min), unit),
     max: withUnit(formatSignificant(range.max), unit),
   });
@@ -91,29 +91,33 @@ function statusText(model: DataLabModel, labels: Labels): string {
   const used = inclusion.indices.length;
   const total = model.datasetProperty.value.rowCount;
   const status = range
-    ? fillPattern(labels.statusRangeStringProperty.value, {
+    ? StringUtils.fillIn(labels.statusRangeStringProperty.value, {
         used,
         total,
         name: xColumn?.name ?? "x",
         min: withUnit(formatSignificant(range.min), xUnit),
         max: withUnit(formatSignificant(range.max), xUnit),
       })
-    : fillPattern(labels.statusAllStringProperty.value, { used, total });
+    : StringUtils.fillIn(labels.statusAllStringProperty.value, { used, total });
   const notes = [status];
   if (range?.y) {
     notes.push(yBounds(range.y, model.yColumnProperty.value?.unit ?? "", labels));
   }
   if (inclusion.skippedCount > 0) {
-    notes.push(fillPattern(labels.statusSkippedStringProperty.value, { count: inclusion.skippedCount }));
+    notes.push(StringUtils.fillIn(labels.statusSkippedStringProperty.value, { count: inclusion.skippedCount }));
   }
   if (inclusion.unsupportedCount > 0) {
     notes.push(
-      fillPattern(unsupportedPattern(model.fitModelProperty.value, labels), { count: inclusion.unsupportedCount }),
+      StringUtils.fillIn(unsupportedPattern(model.fitModelProperty.value, labels), {
+        count: inclusion.unsupportedCount,
+      }),
     );
   }
   if (inclusion.invalidUncertaintyCount > 0) {
     notes.push(
-      fillPattern(labels.statusInvalidUncertaintyStringProperty.value, { count: inclusion.invalidUncertaintyCount }),
+      StringUtils.fillIn(labels.statusInvalidUncertaintyStringProperty.value, {
+        count: inclusion.invalidUncertaintyCount,
+      }),
     );
   }
   return notes.join(" · ");
@@ -132,24 +136,26 @@ function successLines(fit: FitSuccess, xUnit: string, yUnit: string, labels: Lab
   });
   if (fit.rmse !== null) {
     lines.push(
-      fillPattern(labels.rmseStringProperty.value, {
+      StringUtils.fillIn(labels.rmseStringProperty.value, {
         value: withUnit(formatSignificant(fit.rmse, FIT_TEXT_SETTINGS.RMSE_FORMAT_SIGNIFICANT_DIGITS), yUnit),
       }),
     );
   }
   if (fit.reducedChiSquared !== null) {
     lines.push(
-      fillPattern(labels.reducedChiSquaredStringProperty.value, { value: formatSignificant(fit.reducedChiSquared) }),
+      StringUtils.fillIn(labels.reducedChiSquaredStringProperty.value, {
+        value: formatSignificant(fit.reducedChiSquared),
+      }),
     );
   }
   if (fit.rSquared !== null) {
     lines.push(
-      fillPattern(labels.rSquaredStringProperty.value, {
+      StringUtils.fillIn(labels.rSquaredStringProperty.value, {
         value: formatSignificant(fit.rSquared, FIT_DISPLAY.R_SQUARED_DIGITS),
       }),
     );
   }
-  lines.push(fillPattern(labels.pointsUsedStringProperty.value, { count: fit.count }));
+  lines.push(StringUtils.fillIn(labels.pointsUsedStringProperty.value, { count: fit.count }));
   return lines;
 }
 
@@ -179,10 +185,10 @@ function failureLine(fit: FitFailure, labels: Labels): string {
     return labels.nonlinearFailureStringProperty.value;
   }
   if (fit.reason === FitFailureReason.INVALID_UNCERTAINTY) {
-    return fillPattern(labels.statusInvalidUncertaintyStringProperty.value, { count: fit.count });
+    return StringUtils.fillIn(labels.statusInvalidUncertaintyStringProperty.value, { count: fit.count });
   }
   if (fit.reason === FitFailureReason.UNSUPPORTED_X) {
-    return fillPattern(unsupportedPattern(fit.model, labels), { count: fit.count });
+    return StringUtils.fillIn(unsupportedPattern(fit.model, labels), { count: fit.count });
   }
   const pattern =
     fit.reason === FitFailureReason.TOO_FEW_POINTS
@@ -190,12 +196,12 @@ function failureLine(fit: FitFailure, labels: Labels): string {
       : fit.reason === FitFailureReason.ALL_X_ZERO
         ? labels.allXZeroStringProperty.value
         : labels.tooFewDistinctXStringProperty.value;
-  return fillPattern(pattern, { required: fit.required });
+  return StringUtils.fillIn(pattern, { required: fit.required });
 }
 
 /** A Property holding the current description; it follows the model and the language. */
 export function createFitTextProperty(model: DataLabModel): TReadOnlyProperty<FitText> {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   const names = modelNameProperties();
   return DerivedProperty.deriveAny(
     [
@@ -244,11 +250,11 @@ export function createFitTextProperty(model: DataLabModel): TReadOnlyProperty<Fi
 }
 
 export function pinnedFitText(pin: PinnedFit): FitText {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   const { fit, xColumn, yColumn, range } = pin;
   return {
     status:
-      fillPattern(labels.pinnedRangeStringProperty.value, {
+      StringUtils.fillIn(labels.pinnedRangeStringProperty.value, {
         min: withUnit(formatSignificant(range.min), xColumn.unit),
         max: withUnit(formatSignificant(range.max), xColumn.unit),
       }) + (range.y ? ` · ${yBounds(range.y, yColumn.unit, labels)}` : ""),

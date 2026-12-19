@@ -28,7 +28,7 @@ const FIELD_DIGITS = LAYOUT.RANGE_FIELD_DIGITS;
  *   unexplained empty boxes.
  */
 export function createRangeControls(model: DataLabModel, rectangleSelectionProperty: TReadOnlyProperty<boolean>): Node {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   const a11y = StringManager.getInstance().getDataLabA11yStrings();
   const textOptions = { font: FONTS.CONTROL, fill: DataLabColors.textColorProperty };
 

@@ -21,7 +21,7 @@ const MAX_LINES = Math.max(...Object.values(MODEL_SYMBOLS).map((symbols) => symb
 
 export class ResultsPanel extends DataLabPanel {
   public constructor(fitTextProperty: TReadOnlyProperty<FitText>, contentWidth: number) {
-    const labels = StringManager.getInstance().getLabels();
+    const labels = StringManager.getInstance().getLabelStrings();
     const textOptions = { fill: DataLabColors.textColorProperty, maxWidth: contentWidth };
 
     const title = new Text(labels.resultsStringProperty, { ...textOptions, font: FONTS.RESULTS_TITLE });

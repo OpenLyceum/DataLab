@@ -1,11 +1,11 @@
+import { StringUtils } from "scenerystack/phetcommon";
 import { openDialog } from "../../common/view/openDialog.js";
 import { StringManager } from "../../i18n/StringManager.js";
 import type { RunWorkspace } from "../model/RunWorkspace.js";
 import { MAX_RUN_NAME_LENGTH } from "../model/sessionFile.js";
-import { fillPattern } from "./fillPattern.js";
 
 export function editRun(runs: RunWorkspace, refresh: () => void): void {
-  const labels = StringManager.getInstance().getLabels();
+  const labels = StringManager.getInstance().getLabelStrings();
   const activeName = runs.names[runs.selectedIndex] ?? "";
   const { heading, body, actions, button, close, show } = openDialog(labels.manageRunStringProperty.value, {
     maxWidth: "min(90vw, 28rem)",
@@ -35,7 +35,7 @@ export function editRun(runs: RunWorkspace, refresh: () => void): void {
   };
   button(labels.saveFormulaStringProperty.value, rename);
   const remove = button(labels.deleteRunStringProperty.value, () => {
-    heading.textContent = fillPattern(labels.confirmDeleteRunStringProperty.value, { name: activeName });
+    heading.textContent = StringUtils.fillIn(labels.confirmDeleteRunStringProperty.value, { name: activeName });
     body.replaceChildren();
     actions.replaceChildren();
     button(labels.cancelFormulaStringProperty.value, close).focus();
