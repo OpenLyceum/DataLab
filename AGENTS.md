@@ -129,7 +129,7 @@ strings under `a11y.dataLab` in each locale.
 
 ## Compliance carve-outs
 
-None. This sim follows the template, the compliance audit and the skill probes without approved deviations.
+- `generate:sample`: rewrites the bundled sample dataset with seeded noise (`scripts/generate-sample.ts`).
 
 ## Design decisions
 
