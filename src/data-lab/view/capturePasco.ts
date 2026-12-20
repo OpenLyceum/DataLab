@@ -32,43 +32,59 @@ export function capturePasco(onCapture: (data: Dataset, name: string) => void): 
     controller = abort;
     captureStopped = false;
     let endedByDisconnect = false;
+    let streamError: unknown;
     let cart: Awaited<ReturnType<typeof connectSmartCart>> | undefined;
     start.disabled = true;
     stop.disabled = false;
     status.textContent = labels.pascoConnectingStringProperty.value;
     try {
-      cart = await connectSmartCart(abort.signal, () => {
-        endedByDisconnect = true;
-        abort.abort();
+      let position = 0;
+      let sampleIndex = 0;
+      cart = await connectSmartCart(abort.signal, {
+        onSample: (delta) => {
+          if (abort.signal.aborted || times.length >= PASCO.MAX_SAMPLES) {
+            return;
+          }
+          // Sample 0 anchors the origin (t = 0, x = 0), discarding any pre-start counts.
+          if (sampleIndex > 0) {
+            position += delta;
+          }
+          const timeSeconds = (sampleIndex * PASCO.INTERVAL_MS) / PASCO.MILLISECONDS_PER_SECOND;
+          sampleIndex++;
+          times.push(String(timeSeconds));
+          positions.push(String(position));
+          status.textContent = StringUtils.fillIn(labels.pascoSamplesStringProperty.value, { count: times.length });
+          if (times.length >= PASCO.MAX_SAMPLES) {
+            abort.abort();
+          }
+        },
+        onError: (error) => {
+          streamError = error;
+          abort.abort();
+        },
+        onDisconnect: () => {
+          endedByDisconnect = true;
+          abort.abort();
+        },
       });
       deviceName = cart.name?.slice(0, PASCO.DEVICE_NAME_MAX_LENGTH) || deviceName;
-      status.textContent = labels.pascoRecordingStringProperty.value;
-      let position = 0;
-      let origin: number | undefined;
-      while (!abort.signal.aborted && times.length < PASCO.MAX_SAMPLES) {
-        const sent = performance.now();
-        const delta = await cart.sample();
-        const received = performance.now();
-        // The first reading establishes the origin. Later readings are signed increments.
-        if (origin === undefined) {
-          origin = received;
-        } else {
-          position += delta;
-        }
-        times.push(String((received - origin) / PASCO.MILLISECONDS_PER_SECOND));
-        positions.push(String(position));
-        status.textContent = StringUtils.fillIn(labels.pascoSamplesStringProperty.value, { count: times.length });
-        await new Promise<void>((resolve) =>
-          // biome-ignore lint/plugin/no-native-timer: async host/hardware delay (not sim step)
-          setTimeout(resolve, Math.max(0, PASCO.INTERVAL_MS - (performance.now() - sent))),
-        );
+      if (times.length === 0) {
+        status.textContent = labels.pascoRecordingStringProperty.value;
+      }
+      if (!abort.signal.aborted) {
+        await new Promise<void>((resolve) => {
+          abort.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }
+      if (streamError !== undefined) {
+        throw streamError;
       }
     } catch {
       if (!(captureStopped || closed)) {
         status.textContent = labels.pascoFailedStringProperty.value;
       }
     } finally {
-      cart?.close();
+      await cart?.close();
       stop.disabled = true;
       save.disabled = times.length === 0;
       if (endedByDisconnect) {

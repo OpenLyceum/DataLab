@@ -368,16 +368,30 @@ export const CURVE_FIT = {
 export const PASCO = {
   /** Wall-clock milliseconds in one second. */
   MILLISECONDS_PER_SECOND: 1000,
-  /** Sample interval while streaming (ms of wall clock). */
+  /** Microseconds in one millisecond (for SET_SAMPLE_PERIOD). */
+  MICROSECONDS_PER_MILLISECOND: 1000,
+  /** Sample interval while streaming (ms on the cart's clock). */
   INTERVAL_MS: 100,
   /** Hard cap on streamed samples in one capture. */
   MAX_SAMPLES: 6000,
   /** Position scale from encoder counts to metres (m/count). */
   METRES_PER_COUNT: 0.09895 / 816,
-  /** GATT write/notify response timeout (ms). */
+  /** GATT stream startup / stall timeout (ms). */
   RESPONSE_TIMEOUT_MS: 2000,
   /** Truncate Bluetooth device names for the UI (characters). */
   DEVICE_NAME_MAX_LENGTH: 80,
+  /** Sensor command opcode: configure periodic sample period (µs u32 LE). */
+  SET_SAMPLE_PERIOD_CMD: 0x01,
+  /** Device command opcode: start periodic sampling (ms u16 LE per channel). */
+  START_SAMPLING_CMD: 0x06,
+  /** Device command opcode: stop periodic sampling. */
+  STOP_SAMPLING_CMD: 0x07,
+  /** Streamed data packets carry a 5-bit sequence number (< 0x20). */
+  STREAM_SEQUENCE_MODULUS: 0x20,
+  /** Stream acknowledgement cadence required to keep the cart streaming (packets). */
+  STREAM_ACK_INTERVAL: 8,
+  /** Number of sensor channels on a PASCO Smart Cart (Force, Accel, Position, Gyro). */
+  SMART_CART_CHANNEL_COUNT: 4,
 } as const;
 
 /** Settings for data-lab/view/PlotNode.ts. Layout lengths are in px; counts and ratios are dimensionless. */

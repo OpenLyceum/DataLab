@@ -759,41 +759,98 @@ test("typing rectangle bounds preserves a pending y bound when an x range alread
 
 test("PASCO Smart Cart capture turns signed samples into a new run", async ({ page }) => {
   await page.addInitScript(() => {
-    const reader = Object.assign(new EventTarget(), {
-      value: new DataView(new ArrayBuffer(5)),
+    const streamReader = Object.assign(new EventTarget(), {
+      value: new DataView(new ArrayBuffer(3)),
       startNotifications: () => Promise.resolve(),
+    });
+    let interval: ReturnType<typeof setInterval> | undefined;
+    let sequence = 0;
+    let ackCount = 0;
+    let stopped = false;
+    Object.defineProperty(window, "__pascoTestState", {
+      value: () => ({ ackCount, stopped }),
     });
     Object.defineProperty(navigator, "bluetooth", {
       value: {
         requestDevice: (options: { filters: { namePrefix: string }[]; optionalServices: string[] }) => {
-          const serviceId = "4a5c0003-0000-0000-0000-5c1e741f1c00";
-          if (options.filters[0]?.namePrefix !== "Smart Cart" || !options.optionalServices.includes(serviceId)) {
+          const deviceServiceId = "4a5c0000-0000-0000-0000-5c1e741f1c00";
+          const positionServiceId = "4a5c0003-0000-0000-0000-5c1e741f1c00";
+          if (
+            options.filters[0]?.namePrefix !== "Smart Cart" ||
+            !options.optionalServices.includes(deviceServiceId) ||
+            !options.optionalServices.includes(positionServiceId)
+          ) {
             throw new Error("Wrong filter");
           }
-          const writer = {
+          const deviceWriter = {
             properties: { write: true },
             writeValueWithResponse: (command: Uint8Array) => {
-              if (String(command) !== "5,2") {
-                throw new Error("Wrong sample request");
+              if (command[0] === 0x06) {
+                stopped = false;
+                interval = setInterval(() => {
+                  streamReader.value.setUint8(0, sequence & 0x1f);
+                  streamReader.value.setInt16(1, -816, true);
+                  sequence++;
+                  streamReader.dispatchEvent(new Event("characteristicvaluechanged"));
+                }, 10);
+              } else if (command[0] === 0x07) {
+                stopped = true;
+                clearInterval(interval);
+              } else {
+                throw new Error("Unexpected device command");
               }
-              reader.value.setUint8(0, 0xc0);
-              reader.value.setUint8(2, 5);
-              reader.value.setInt16(3, -816, true);
-              reader.dispatchEvent(new Event("characteristicvaluechanged"));
+              return Promise.resolve();
+            },
+          };
+          const positionCmdWriter = {
+            properties: { write: true },
+            writeValueWithResponse: (command: Uint8Array) => {
+              if (command[0] !== 0x01 || command.byteLength !== 7) {
+                throw new Error("Wrong sample-period command");
+              }
+              return Promise.resolve();
+            },
+          };
+          const positionAckWriter = {
+            properties: { write: true },
+            writeValueWithResponse: (command: Uint8Array) => {
+              if (command.byteLength === 5 && command[0] === 0) {
+                ackCount++;
+              }
               return Promise.resolve();
             },
           };
           const gatt = {
             connect: (): Promise<unknown> => Promise.resolve(gatt),
-            disconnect: () => undefined,
+            disconnect: () => clearInterval(interval),
             getPrimaryService: (id: string) => {
-              if (id !== serviceId) {
-                throw new Error("Wrong service");
+              if (id === deviceServiceId) {
+                return Promise.resolve({
+                  getCharacteristic: (characteristic: string) => {
+                    if (!characteristic.includes("-0002-")) {
+                      throw new Error("Unexpected device characteristic");
+                    }
+                    return Promise.resolve(deviceWriter);
+                  },
+                });
               }
-              return Promise.resolve({
-                getCharacteristic: (characteristic: string) =>
-                  Promise.resolve(characteristic.includes("-0002-") ? writer : reader),
-              });
+              if (id === positionServiceId) {
+                return Promise.resolve({
+                  getCharacteristic: (characteristic: string) => {
+                    if (characteristic.includes("-0002-")) {
+                      return Promise.resolve(positionCmdWriter);
+                    }
+                    if (characteristic.includes("-0004-")) {
+                      return Promise.resolve(streamReader);
+                    }
+                    if (characteristic.includes("-0005-")) {
+                      return Promise.resolve(positionAckWriter);
+                    }
+                    throw new Error("Unexpected position characteristic");
+                  },
+                });
+              }
+              return Promise.reject(new Error("Optional channel absent in mock"));
             },
           };
           return Promise.resolve(Object.assign(new EventTarget(), { name: "Smart Cart Test", gatt }));
@@ -805,12 +862,26 @@ test("PASCO Smart Cart capture turns signed samples into a new run", async ({ pa
   await pressButton(page, "PASCO");
   const dialog = page.getByRole("dialog", { name: "PASCO" });
   await dialog.getByRole("button", { name: "Connect and record" }).click();
-  await expect(dialog.getByRole("status")).toContainText(/Samples: [2-9]\d*|Samples: [1-9]\d+/);
+  await expect(dialog.getByRole("status")).toContainText(/Samples: [9]|Samples: [1-9]\d+/);
   await dialog.getByRole("button", { name: "Stop", exact: true }).click();
+  expect(
+    await page.evaluate(() =>
+      (window as unknown as { __pascoTestState(): { ackCount: number; stopped: boolean } }).__pascoTestState(),
+    ),
+  ).toEqual({
+    ackCount: expect.any(Number),
+    stopped: true,
+  });
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __pascoTestState(): { ackCount: number } }).__pascoTestState().ackCount,
+    ),
+  ).toBeGreaterThanOrEqual(1);
   await dialog.getByRole("button", { name: "Use recording" }).click();
   const active = page.getByLabel("Active run", { exact: true });
   await expect(active.locator("option:checked")).toHaveText("Smart Cart Test");
   await expect(page.getByLabel("Position (m), row 1", { exact: true })).toHaveValue("0");
+  await expect(page.getByLabel("Elapsed time (s), row 2", { exact: true })).toHaveValue("0.1");
   expect(Number(await page.getByLabel("Position (m), row 2", { exact: true }).inputValue())).toBeCloseTo(-0.09895, 8);
   await active.selectOption("0");
   await expect(page.locator("tbody tr")).toHaveCount(61);
