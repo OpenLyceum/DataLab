@@ -5,8 +5,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parseNumber } from "../../../src/common/model/Dataset.js";
 import { decodeText } from "../../../src/common/model/decodeText.js";
+import { parseNumber } from "../../../src/common/model/parseNumber.js";
 import { parseTable, sniffDelimiter } from "../../../src/common/model/parseTable.js";
 
 const summary = (text: string, options = {}) =>
@@ -77,6 +77,20 @@ describe("lines around the table", () => {
     const parsed = parseTable("Trial,Result\nfirst,ok\nsecond,ok\n");
     expect(parsed.hasUnitsRow).toBe(false);
     expect(parsed.dataset.rowCount).toBe(2);
+  });
+
+  it.each(["NaN,NaN", "--,--", "N/A,na", "null,"])("keeps a first measurement that is missing (%s)", (first) => {
+    const parsed = parseTable(`t,x\n${first}\n1,2\n2,4\n`);
+    expect(parsed.hasUnitsRow).toBe(false);
+    expect(parsed.dataset.rowCount).toBe(3);
+    expect(parsed.dataset.columns.map((column) => column.unit)).toEqual(["", ""]);
+  });
+
+  it("reads a dash in a units row as no unit", () => {
+    expect(summary("Trial,Length\n-,cm\n1,2\n2,4\n")).toEqual([
+      ["Trial", "", [1, 2]],
+      ["Length", "cm", [2, 4]],
+    ]);
   });
 
   it("follows explicit instructions over its own guesses", () => {

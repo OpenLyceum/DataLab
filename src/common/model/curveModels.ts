@@ -164,6 +164,9 @@ function gaussianProfile(c: Coordinates): Profile {
     ],
     seeds: centres.flatMap((centre) => CURVE_FIT.GAUSSIAN_WIDTHS.map((width) => [centre, Math.log(width)])),
     steps: [CURVE_FIT.GAUSSIAN_CENTRE_STEP, CURVE_FIT.GAUSSIAN_LOG_WIDTH_STEP],
+    // A peak near the edge of the data has several basins — a narrow peak, or a wide
+    // one of the other sign centred elsewhere — and the best seeds can share one.
+    refinementStarts: CURVE_FIT.GAUSSIAN_REFINEMENT_STARTS,
     report: ([amplitude, offset], [centre, logWidth]) => [
       (amplitude as number) * c.yScale,
       c.origin + (centre as number) * c.span,
@@ -192,13 +195,17 @@ export function solveCurve(
     yMax = Math.max(yMax, ys[i] as number);
   }
   const span = upper - origin;
-  const yScale = Math.max(Math.abs(yMin), Math.abs(yMax));
-  if (!(Number.isFinite(span) && span > 0 && yMin < yMax && Number.isFinite(yScale))) {
+  // A small oscillation on a large offset is scaled by its own size, not the offset's:
+  // the standard errors come from finite differences of fixed relative size. Without a
+  // background to take up the shift, y stays as it is.
+  const yShift = model === "powerNoOffset" ? 0 : ys.reduce((sum, value) => sum + value / ys.length, 0);
+  const yScale = Math.max(Math.abs(yMin - yShift), Math.abs(yMax - yShift));
+  if (!(Number.isFinite(span) && span > 0 && yMin < yMax && Number.isFinite(yScale) && yScale > 0)) {
     return null;
   }
 
   const x = input.map((value) => (value - origin) / span);
-  const y = ys.map((value) => value / yScale);
+  const y = ys.map((value) => (value - yShift) / yScale);
   const c = { origin, span, x, y, yScale };
   const sigmaMin = uncertainties?.reduce((min, sigma) => Math.min(min, sigma), Infinity);
   const points = x.map((value, i) => ({
@@ -234,18 +241,21 @@ export function solveCurve(
   if (!fit) {
     return null;
   }
-  const predicted = xs.map((value) => evaluateCurve(model, fit.parameters, value));
+  // The background is the last parameter of every model that has one.
+  const parameters = fit.parameters.map((value, j) => (j === fit.parameters.length - 1 ? value + yShift : value));
+  const predicted = xs.map((value) => evaluateCurve(model, parameters, value));
   // Reject a coefficient conversion that loses the fitted curve (e.g. an
   // amplitude that underflows when extrapolated all the way to x = 0).
+  // Values with a large offset also carry the offset's own rounding.
+  const tolerance =
+    CURVE_FIT.PREDICTION_TOLERANCE + (CURVE_FIT.ROUNDING_ULPS * Number.EPSILON * Math.abs(yShift)) / yScale;
   if (
-    predicted.some(
-      (value, i) => !(Math.abs(value / yScale - (fit.predicted[i] as number)) <= CURVE_FIT.PREDICTION_TOLERANCE),
-    )
+    predicted.some((value, i) => !(Math.abs((value - yShift) / yScale - (fit.predicted[i] as number)) <= tolerance))
   ) {
     return null;
   }
   return {
-    parameters: fit.parameters,
+    parameters,
     standardErrors: fit.standardErrors,
     residuals: ys.map((value, i) => value - (predicted[i] as number)),
   };

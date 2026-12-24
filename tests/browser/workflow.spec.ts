@@ -368,7 +368,9 @@ test("table structure edits keep the fit tied to the surviving columns", async (
   await cell.fill("2");
   await cell.press("Enter");
   await expect(page.getByLabel("Column on the x axis")).toHaveValue("0");
-  await expect(page.getByRole("status")).toContainText("Using 1 of 60 rows");
+  // The only column with numbers is not plotted against itself.
+  await expect(page.getByLabel("Column on the y axis")).toHaveValue("");
+  await expect(page.getByRole("status")).toContainText("Using 0 of 60 rows");
 });
 
 test("graph export downloads an opaque PNG with axes and data", async ({ page }) => {
@@ -1044,4 +1046,227 @@ test("switching between runs of the same size moves the formula button with the 
   await expect(page.getByLabel("c, row 1", { exact: true })).toHaveValue("5");
   await expect(formulaButtons).toHaveCount(0);
   await expect(page.getByLabel("c, row 1", { exact: true })).toBeEditable();
+});
+
+/** An element of the parallel DOM that screen readers read. */
+function pdom(page: Page, selector: string) {
+  return page.locator(`.a11y-pdom-root ${selector}`);
+}
+
+test("numbers typed into a new run are plotted column against column", async ({ page }) => {
+  await open(page);
+  await pressButton(page, "New run");
+  await page.getByLabel("Column 1, row 1", { exact: true }).focus();
+  for (const text of ["1", "2", "3", "4"]) {
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+  }
+  await page.getByLabel("Column 2, row 1", { exact: true }).focus();
+  for (const text of ["2", "5", "7", "12"]) {
+    await page.keyboard.type(text);
+    await page.keyboard.press("ArrowDown");
+  }
+  await expect(page.getByLabel("Column on the y axis")).toHaveValue("1");
+  expect(parameter(await copiedResults(page), "m")).toBeCloseTo(3.2, 2);
+});
+
+test("grouped thousands are asked about, not read as decimals", async ({ page }) => {
+  await open(page);
+  await pasteTable(page, "n\tV\n1\t950\n2\t1,020\n3\t1,100\n4\t1,190\n");
+  const dialog = page.getByRole("dialog", { name: "Import options" });
+  await expect(dialog).toContainText("“1,020” could mean 1020 or 1.02");
+  await expect(dialog.getByRole("cell", { name: "1,020 → 1.02" })).toBeVisible();
+  await dialog.getByLabel("Decimal mark").selectOption("point");
+  await expect(dialog.getByRole("cell", { name: "1,020 → 1020" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  expect(parameter(await copiedResults(page), "m")).toBeCloseTo(80, 0);
+
+  // The same question for a block pasted into cells.
+  await pressButton(page, "New run");
+  await page.getByLabel("Column 1, row 1", { exact: true }).focus();
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "1\t950\n2\t1,020\n3\t1,100\n4\t1,190");
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  });
+  await page.getByRole("dialog", { name: "Decimal mark" }).getByRole("button", { name: "1,020 = 1020" }).click();
+  await expect(page.getByLabel("Column 2, row 4", { exact: true })).toHaveValue("1,190");
+  await expect(page.getByLabel("Column 1, row 1", { exact: true })).toBeFocused();
+  expect(parameter(await copiedResults(page), "m")).toBeCloseTo(80, 0);
+});
+
+test("a screen reader finds the results, and one announcement per change of range", async ({ page }) => {
+  await open(page);
+  await setRange(page, "1", "3");
+  const results = pdom(page, "li");
+  await expect(results.filter({ hasText: /^m = [\d.]+ ± [\d.]+ m\/s$/ })).toHaveCount(1);
+  await expect(results.filter({ hasText: /^RMSE = / })).toHaveCount(1);
+  await expect(pdom(page, ":is(h1,h2,h3,h4):text-is('Fit results')")).toHaveCount(1);
+  await expect(page.getByRole("status")).toContainText(/Linear fit: m = .* Using 41 of 61 rows/);
+
+  await page.evaluate(() => {
+    const log: string[] = [];
+    (globalThis as unknown as { announced: string[] }).announced = log;
+    for (const region of document.querySelectorAll("[aria-live]")) {
+      new MutationObserver(() => {
+        if (region.textContent) {
+          log.push(region.textContent);
+        }
+      }).observe(region, { childList: true, characterData: true, subtree: true });
+    }
+  });
+  await pdom(page, "[aria-label='Range start']").focus();
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("ArrowRight");
+  }
+  await expect(page.getByRole("status")).toContainText("Using 38 of 61 rows");
+  // The copy notice comes after anything the key presses still had to say.
+  await pressButton(page, "Copy results");
+  await expect(page.getByRole("status")).toContainText("Results copied.");
+  const announced = await page.evaluate(() => (globalThis as unknown as { announced: string[] }).announced);
+  expect(announced).toHaveLength(2);
+  expect(announced[1]).toContain("Results copied.");
+});
+
+test("range handles are sliders that stop at each other", async ({ page }) => {
+  await open(page);
+  await setRange(page, "1", "1.1");
+  const start = page.getByRole("slider", { name: "Range start" });
+  await expect(start).toHaveAttribute("aria-valuetext", "1 s");
+  await expect(start).toHaveAttribute("aria-valuemin", "0");
+  await expect(start).toHaveAttribute("aria-valuemax", "1.1");
+  await expect(page.getByRole("slider", { name: "Range end" })).toHaveAttribute("aria-valuemax", "3");
+  await start.focus();
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("ArrowRight");
+  }
+  await expect(page.getByLabel("Range minimum")).toHaveValue("1.1");
+  await expect(page.getByLabel("Range maximum")).toHaveValue("1.1");
+  await expect(start).toBeFocused();
+  await expect(start).toHaveAttribute("aria-valuenow", "1.1");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByLabel("Range minimum")).toHaveValue("1.05");
+  await expect(page.getByLabel("Range maximum")).toHaveValue("1.1");
+});
+
+test("a held key on a slow model fits once, on release", async ({ page }) => {
+  await open(page);
+  const rows = Array.from({ length: 200 }, (_, i) => `${i},${Math.sin(i / 10) + 0.01 * Math.cos(i * i)}`);
+  await pasteTable(page, `t,x\n${rows.join("\n")}\n`);
+  await selectFitModel(page, "Sine");
+  await setRange(page, "50", "150");
+  await page.getByRole("slider", { name: "Range start" }).focus();
+  await page.keyboard.down("ArrowRight");
+  await page.keyboard.down("ArrowRight");
+  await expect(page.getByRole("slider", { name: "Range start" })).not.toHaveAttribute("aria-valuenow", "50");
+  await expect(page.getByLabel("Range minimum")).toHaveValue("50");
+  await page.keyboard.up("ArrowRight");
+  await expect(page.getByLabel("Range minimum")).not.toHaveValue("50");
+});
+
+test("text that is not a number leaves the range alone and says so", async ({ page }) => {
+  await open(page);
+  await setRange(page, "1", "2");
+  const min = page.getByLabel("Range minimum");
+  await min.fill("1..5");
+  await min.press("Enter");
+  await expect(min).toHaveValue("1..5");
+  await expect(min).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByRole("status")).toContainText("“1..5” is not a number");
+  expect(await includedRowCount(page)).toBe(21);
+
+  await min.fill("1.5");
+  await min.press("Enter");
+  await expect(min).toHaveAttribute("aria-invalid", "false");
+  await expect(page.getByRole("status")).not.toContainText("is not a number");
+  expect(await includedRowCount(page)).toBe(11);
+  // Only an empty field means the end of the data.
+  await min.fill("");
+  await min.press("Enter");
+  await expect(min).toHaveValue("0");
+});
+
+test("Ctrl+Z works from the Exclude checkbox", async ({ page }) => {
+  await open(page);
+  const exclude = page.getByLabel("Exclude row 3 from fit", { exact: true });
+  await exclude.focus();
+  await page.keyboard.press("Space");
+  await expect(exclude).toBeChecked();
+  await page.keyboard.press("Control+z");
+  await expect(exclude).not.toBeChecked();
+});
+
+test("a refused copy is reported", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
+  });
+  await pressButton(page, "Copy results");
+  await expect(page.getByRole("status")).toContainText("could not be copied");
+});
+
+test("the longest results leave the pin buttons and Reset All clear", async ({ page }) => {
+  await open(page);
+  // A sine series weighted by σ far too small: the longest equation, every line and a caution.
+  const rows = Array.from({ length: 100 }, (_, i) => {
+    const t = i / 10;
+    const y = -1.2 * Math.sin(2 * t + 1) + 0.2 * Math.sin(4 * t + 2) + 0.1 * Math.sin(6 * t) + 0.03 * Math.sin(i * i);
+    return `${t},${y},0.001`;
+  });
+  await pasteTable(page, `Elapsed time (s),Vertical position (m),s\n${rows.join("\n")}\n`);
+  await page.getByLabel("Y uncertainty (σ)").selectOption("2");
+  await selectFitModel(page, "Sine series");
+  await setRange(page, "0.5", "9");
+  await pressButton(page, "Pin fit");
+  await expect(page.getByRole("button", { name: "Remove pin" })).toBeEnabled();
+
+  const boxes = await page.evaluate(() => {
+    type Box = { minX: number; minY: number; maxX: number; maxY: number };
+    type SceneNode = {
+      children: SceneNode[];
+      visible: boolean;
+      accessibleName?: string | null;
+      accessibleHeading?: string | null;
+      string?: string;
+      globalBounds: Box;
+    };
+    const view = (globalThis as unknown as { phet: { joist: { sim: { screens: { view: SceneNode }[] } } } }).phet.joist
+      .sim.screens[0]?.view as SceneNode;
+    const names = ["Copy results", "Export PNG", "Pin fit", "Compare fits", "Remove pin", "Reset All"];
+    const found: Record<string, Box> = {};
+    const visit = (node: SceneNode) => {
+      const name = node.accessibleName ?? node.accessibleHeading ?? node.string ?? "";
+      if (node.visible && !(name in found) && [...names, "Fit results", "Dashed: pinned fit"].includes(name)) {
+        const { minX, minY, maxX, maxY } = node.globalBounds;
+        found[name] = { minX, minY, maxX, maxY };
+      }
+      for (const child of node.children) {
+        visit(child);
+      }
+    };
+    visit(view);
+    return found;
+  });
+  const entries = Object.entries(boxes);
+  expect(entries.map(([name]) => name).sort()).toEqual([
+    "Compare fits",
+    "Copy results",
+    "Dashed: pinned fit",
+    "Export PNG",
+    "Fit results",
+    "Pin fit",
+    "Remove pin",
+    "Reset All",
+  ]);
+  // The buttons wrap in rows, which leaves the results most of the column.
+  expect(boxes["Copy results"]?.minY).toBeCloseTo(boxes["Export PNG"]?.minY ?? 0, 1);
+  entries.forEach(([name, a], i) => {
+    expect(a.maxY, name).toBeLessThanOrEqual(PLOT.top + (594 * PLOT.height) / LAYOUT_PLOT.height);
+    for (const [other, b] of entries.slice(i + 1)) {
+      const apart = a.maxX <= b.minX || b.maxX <= a.minX || a.maxY <= b.minY || b.maxY <= a.minY;
+      expect(apart, `${name} and ${other}`).toBe(true);
+    }
+  });
 });

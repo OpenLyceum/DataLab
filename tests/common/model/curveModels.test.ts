@@ -158,3 +158,55 @@ describe("expanded fit models", () => {
     }
   });
 });
+
+/** Deterministic normal noise (Lehmer generator, Box–Muller). */
+function normalNoise(seed: number): { uniform: () => number; normal: () => number } {
+  let state = seed;
+  const uniform = () => {
+    state = (state * 16807) % 2147483647;
+    return state / 2147483647;
+  };
+  return { uniform, normal: () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform()) };
+}
+
+describe("Gaussian peaks near the edge of the data", () => {
+  it.each([
+    [0.2, 3],
+    [0.2, -3],
+    [0.26, 3],
+    [0.26, -3],
+  ])("finds the best minimum for width %d and amplitude %d", (width, amplitude) => {
+    const { uniform, normal } = normalNoise(1);
+    const x = Array.from({ length: 60 }, (_, i) => i / 59);
+    for (let trial = 0; trial < 40; trial++) {
+      const centre = 0.1 * uniform();
+      const truth = x.map((value) => 1 + amplitude * Math.exp(-0.5 * ((value - centre) / width) ** 2));
+      const y = truth.map((value) => value + 0.05 * normal());
+      const fit = fitModel("gaussian", x, y);
+      expect(fit.ok).toBe(true);
+      if (fit.ok) {
+        // A fit in the wrong basin leaves more scatter than the curve the data came from.
+        const generating = y.reduce((sum, value, i) => sum + (value - (truth[i] as number)) ** 2, 0);
+        expect(fit.sumSquaredResiduals).toBeLessThanOrEqual(generating);
+      }
+    }
+  });
+});
+
+describe("a small oscillation on a large offset", () => {
+  it("has the same uncertainties whatever the offset", () => {
+    const x = Array.from({ length: 200 }, (_, i) => 0.05 * i);
+    const errors = (offset: number) => {
+      const y = x.map((value, i) => offset + 0.05 * Math.sin(2 * value + 0.3) + 0.01 * Math.sin(7.7 * i + i * i));
+      const fit = fitModel("sine", x, y);
+      return fit.ok ? (fit.standardErrors ?? []) : [];
+    };
+    const reference = errors(0);
+    expect(reference).toHaveLength(4);
+    for (const offset of [1e3, 1e5, 1e6]) {
+      errors(offset).forEach((error, j) => {
+        expect(error / (reference[j] as number)).toBeCloseTo(1, 5);
+      });
+    }
+  });
+});

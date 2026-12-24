@@ -3,8 +3,9 @@
  *
  * Right-column fit controls: x/y/uncertainty column choosers, the fit-model
  * combo box, the results panel, and the actions on a fit: copy, export the graph,
- * and whatever the screen adds (the pin controls). The actions wrap to the
- * column's width.
+ * and whatever the screen adds (the pin controls). The actions keep a fixed place at
+ * the foot of the column, beside Reset All; the results get the height that is left
+ * and shrink when a long equation or many parameters need more.
  */
 
 import type { Property, TReadOnlyProperty } from "scenerystack/axon";
@@ -36,11 +37,25 @@ import { Icons } from "./icons.js";
 import { ResultsPanel } from "./ResultsPanel.js";
 
 export type FitControlsColumn = {
+  /** The controls and the results, from the top of the column. */
   readonly node: Node;
+  /** The buttons and the footer, for the foot of the column. */
+  readonly actions: Node;
+  readonly resultsPanel: Node;
   readonly fitModelComboBox: ComboBox<FitModelValue>;
   readonly fitModelPopup: Node;
   readonly copyButton: Node;
   readonly exportGraphButton: Node;
+};
+
+export type FitControlsColumnOptions = {
+  /** Height of the whole column, actions included. */
+  readonly height: number;
+  /** Width the actions wrap to, leaving room for Reset All beside them. */
+  readonly actionsWidth: number;
+  readonly extraActions: readonly Node[];
+  /** Shown under the buttons; its space is kept while it is hidden. */
+  readonly footer: Node;
 };
 
 export function createFitControlsColumn(
@@ -48,8 +63,7 @@ export function createFitControlsColumn(
   fitTextProperty: TReadOnlyProperty<FitText>,
   graphs: Node,
   messageProperty: Property<string>,
-  extraActions: readonly Node[] = [],
-  footer: readonly Node[] = [],
+  options: FitControlsColumnOptions,
 ): FitControlsColumn {
   const labels = StringManager.getInstance().getLabelStrings();
   const a11y = StringManager.getInstance().getDataLabA11yStrings();
@@ -145,19 +159,23 @@ export function createFitControlsColumn(
     { minWidth: RIGHT_COLUMN_WIDTH, align: "left" },
   );
 
-  const resultsPanel = new ResultsPanel(fitTextProperty, RIGHT_COLUMN_WIDTH - PANEL.CONTENT_WIDTH_INSET);
   const copyButton = createIconButton(Icons.copy(), labels.copySummaryStringProperty, () => {
     const current = fitSummary(fitTextProperty.value);
     const pin = model.pinnedFitProperty.value;
     const result = pin
       ? `${labels.currentFitStringProperty.value}\n${current}\n\n${labels.pinnedFitStringProperty.value}\n${fitSummary(pinnedFitText(pin))}`
       : current;
-    navigator.clipboard
-      ?.writeText(result)
-      .then(() => {
+    const copyFailed = () => {
+      messageProperty.value = labels.copyFailedStringProperty.value;
+    };
+    // Outside a secure context there is no clipboard at all.
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(result).then(() => {
         messageProperty.value = labels.copiedStringProperty.value;
-      })
-      .catch(() => undefined);
+      }, copyFailed);
+    } else {
+      copyFailed();
+    }
   });
 
   const exportGraphButton = createIconButton(
@@ -188,28 +206,36 @@ export function createFitControlsColumn(
     { caption: "PNG" },
   );
 
-  const node = new VBox({
+  const actions = new VBox({
     align: "left",
-    spacing: COLUMN_SPACING,
+    spacing: LAYOUT.BUTTON_ROW_SPACING,
+    preferredWidth: options.actionsWidth,
+    excludeInvisibleChildrenFromBounds: false,
     children: [
-      controlPanel,
-      resultsPanel,
       new FlowBox({
         orientation: "horizontal",
         wrap: true,
         justify: "left",
         spacing: LAYOUT.BUTTON_ROW_SPACING,
         lineSpacing: LAYOUT.BUTTON_ROW_SPACING,
-        // Stretched to the panels' width, so the buttons wrap at the column's edge.
+        // Stretched to the width of the box around it, so the buttons wrap at that width.
         layoutOptions: { stretch: true },
-        children: [copyButton, exportGraphButton, ...extraActions],
+        children: [copyButton, exportGraphButton, ...options.extraActions],
       }),
-      ...footer,
+      options.footer,
     ],
   });
+  const resultsPanel = new ResultsPanel(
+    fitTextProperty,
+    RIGHT_COLUMN_WIDTH - PANEL.CONTENT_WIDTH_INSET,
+    options.height - controlPanel.height - actions.height - 2 * COLUMN_SPACING,
+  );
+  const node = new VBox({ align: "left", spacing: COLUMN_SPACING, children: [controlPanel, resultsPanel] });
 
   return {
     node,
+    actions,
+    resultsPanel,
     fitModelComboBox,
     fitModelPopup,
     copyButton,

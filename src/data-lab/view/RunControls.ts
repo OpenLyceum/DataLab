@@ -139,11 +139,12 @@ export function createRunControls(
     }
     return runName(runNumber);
   };
-  const addRun = (dataset: Dataset, name: string, hasData: boolean) => {
+  /** The first two columns go on the axes, blank or not, so typing fills x and then y. */
+  const addRun = (dataset: Dataset, name: string) => {
     runWorkspace.add(name, {
       dataset,
-      xColumn: hasData ? 0 : -1,
-      yColumn: hasData ? 1 : -1,
+      xColumn: 0,
+      yColumn: 1,
       uncertaintyColumn: -1,
       range: null,
       model: FitModel.LINEAR,
@@ -160,14 +161,13 @@ export function createRunControls(
     addRun(
       { columns: [createColumn(columnName(1), "", [""]), createColumn(columnName(2), "", [""])], rowCount: 1 },
       nextRunName(),
-      false,
     );
   });
   const captureButton = createIconButton(
     Icons.bluetooth(),
     labels.capturePascoStringProperty,
     () => {
-      capturePasco((dataset, name) => addRun(dataset, name, true));
+      capturePasco((dataset, name) => addRun(dataset, name));
     },
     { caption: labels.capturePascoStringProperty },
   );

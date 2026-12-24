@@ -13,7 +13,9 @@ and CSV refer to the current fit. A session file saves all named runs.
 
 ## Which points count
 
-A blank or nonnumeric cell is missing. Units from headers or a units row are
+A blank or nonnumeric cell is missing. A cell such as `1,234` is a decimal or a
+grouped thousand according to the rest of its column, then of the table; when
+neither says, the program asks. Units from headers or a units row are
 editable labels. The program neither checks dimensions nor converts values.
 
 A fit uses finite x–y pairs inside the selected x interval and, for a rectangle,
@@ -81,7 +83,9 @@ For weighted fits the supplied uncertainties set the absolute scale, without
 rescaling by reduced χ². At $n=p$ only weighted fits can still give parameter
 standard errors. None of the three statistics above is available then.
 Displayed values follow the decimal place of the standard error rounded to
-two significant figures.
+two significant figures. In a linear-in-parameters fit, scatter at the level of
+floating-point rounding counts as zero, and the values are then shown without
+an uncertainty.
 
 The results flag one or two residual degrees of freedom. With at least three,
 reduced χ² below 0.2 or above 3 prompts a warning. A high value may reflect
@@ -93,7 +97,10 @@ overestimated uncertainties.
 Linear fits use Householder QR on a scaled predictor, centred at its mean
 when there is an intercept. The simple exponential uses Levenberg–Marquardt.
 The other nonlinear fits use variable projection. QR solves the linear
-coefficients at each trial shape and Nelder–Mead refines promising shapes.
+coefficients at each trial shape and Nelder–Mead refines promising shapes,
+more of them for a Gaussian, whose peak near the edge of the data has several
+local minima. For models with a background the mean of y is subtracted first,
+so a small signal on a large offset keeps correct uncertainties.
 Parameter errors for nonlinear models use the local Jacobian. The harmonic
 search limits the highest harmonic using the median gap between distinct
 x values and caps the fundamental at 128 cycles over the included span.

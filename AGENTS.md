@@ -24,6 +24,7 @@ The roadmap (first release, later releases, open decisions) is in
 | `src/common/model/Dataset.ts` | The table: columns of cell text plus its numeric reading (NaN = blank or not a number); immutable edit operations; recalculation of formula columns |
 | `src/common/model/columnFormula.ts` | Calculated-column grammar: arithmetic, functions, and the across-row `derivative(y, x)` and `integral(y, x)` |
 | `src/common/model/parseTable.ts` | CSV / paste parser: delimiter sniffing (comma, tab, semicolon, aligned spaces), quoted fields, title lines above the table, header, units row, decimal commas; every guess can be overridden through `ParseOptions` |
+| `src/common/model/parseNumber.ts`, `commaReading.ts` | One cell as a number; whether "1,234" is a decimal or grouped thousands, from its column, then the table, else reported as doubtful |
 | `src/common/model/decodeText.ts` | File bytes → text: UTF-16 by byte-order mark, else UTF-8, else Windows-1252 |
 | `src/common/model/includedRows.ts` | Which rows a fit uses: valid x and y, inside the selected range (bounds inclusive), not excluded, usable by the model |
 | `src/common/model/leastSquares.ts` | Entry point `fitModel()`: Householder-QR least squares for the linear-in-parameters models, dispatch to the iterative ones, standard errors, RMSE, R², reduced χ², failure reasons |
@@ -40,6 +41,8 @@ The roadmap (first release, later releases, open decisions) is in
 | `src/data-lab/model/samples/cart-ramp-then-level.csv` | Bundled sample (synthetic; written by `scripts/generate-sample.ts`) |
 | `src/common/sensors/pascoSmartCart.ts` | Web Bluetooth connection to a Smart Cart's position channel |
 | `src/common/view/ChartFrameNode.ts` | Shared bamboo frame: plot rectangle, grid, ticks, labels, clipped data layer |
+| `src/common/view/axisTicks.ts` | Tick spacing and numbers; takes a shared offset or power of ten out of the labels and into a note at the end of the axis |
+| `src/common/view/curveSamples.ts` | Where a fitted curve is evaluated: once per pixel, closer around a peak, an asymptote or a fast oscillation |
 | `src/common/view/axisRange.ts` | Zoom-about-an-anchor and pan arithmetic for one axis |
 | `src/common/view/GraphGestures.ts` | Wheel, pinch and axis-drag zoom/pan for a `ChartFrameNode` |
 | `src/common/view/PointsCanvasNode.ts` | All points of a graph on one canvas (filled = in the fit, hollow = not) |
@@ -51,7 +54,8 @@ The roadmap (first release, later releases, open decisions) is in
 | `src/data-lab/view/DataTableNode.ts` | Editable HTML table in a Scenery `DOM` node, a page of rows at a time |
 | `src/data-lab/view/RangeControls.ts` | The four range fields |
 | `src/data-lab/view/RunControls.ts` | Run chooser, session files, PASCO capture, and saving the workspace to browser storage |
-| `src/data-lab/view/reviewImport.ts` | Import dialog, shown when the automatic reading left a column without numbers |
+| `src/data-lab/view/reviewImport.ts` | Import dialog, shown when the automatic reading left a column without numbers or a comma could be read two ways |
+| `src/data-lab/view/chooseCommaReading.ts` | The same question about commas, for a block pasted into cells |
 | `src/data-lab/view/fitText.ts` | One source for the status line, results panel, copied summary and screen-reader details |
 | `src/data-lab/view/createIconButton.ts`, `icons.ts` | The screen's flat icon buttons and their line icons; the full name is the accessible name and the tooltip |
 | `src/data-lab/view/ButtonTooltip.ts` | One tooltip for every icon button, on hover (disabled buttons too, via `move`, since Scenery cuts `over` trails at a disabled node) and focus |
@@ -73,7 +77,7 @@ The roadmap (first release, later releases, open decisions) is in
   no longer causes a new fit.
 - **Slow fits wait for the release.** With an iterative model and more than
   `PLOT.LIVE_FIT_MAX_POINTS` valid points, `PlotNode` drags a preview band and writes the range
-  once, when the gesture ends.
+  once, when the gesture ends. A held arrow key counts as a gesture until its release.
 - **Every table edit goes through `updateDataset()`**, which records it for Undo. Opening a run
   starts a new history. Reset All does not touch the table or the history.
 - **No separate weighted model.** Choosing a y-uncertainty column weights whichever model is
@@ -86,6 +90,9 @@ The roadmap (first release, later releases, open decisions) is in
   `yColumnReplacedEmitter`, not to the index Properties, for anything in a column's units (range,
   rectangle y bounds, zoom). Structural edits keep each surviving column's `values` array, which is
   how Undo tells a move from a replacement.
+- **The axes never fall back to one column.** An axis keeps its column for as long as the column
+  exists, even while it holds no numbers, and an empty axis takes a numeric column the other does
+  not show, or stays at −1. Typing into a new run would otherwise fit x against itself.
 - **Zoom and pan are view state** (`GraphView`), never model state. Each axis is automatic (`null`)
   or set by hand; an automatic y axis fits the points inside the visible x interval. The residual
   graph shares the x interval and always fits its own y.
@@ -93,7 +100,8 @@ The roadmap (first release, later releases, open decisions) is in
   Without that, a `DragListener` snags a finger sliding over it (`allowTouchSnag`) and starts a
   range sweep in the middle of the pinch.
 - **The range fields round for display only.** A field is read back only if the student typed in
-  it; the others contribute the exact bound they show (`RangeControls.ts`).
+  it; the others contribute the exact bound they show (`RangeControls.ts`). Only an empty field
+  means "to the end of the data"; other text that is not a number leaves the bound alone, marked.
 - **The workspace is saved to `localStorage`** as a session file's text, on every table or setting
   change. After a reload every run returns with its table, columns, model and scales; range, pin
   and zoom start afresh. If a save fails the stored copy is removed, so a reload never restores
@@ -108,7 +116,11 @@ The roadmap (first release, later releases, open decisions) is in
   R² is `null` for the proportional model (its definition without an intercept is ambiguous) and
   when y is constant. The view prints nothing for a `null`, never 0 or NaN.
 - **Decimal commas** are read only when the table's delimiter is not a comma; cells typed or pasted
-  into the table accept either mark.
+  into the table accept either mark. "1,234" can be read both ways: `commaReading.ts` looks at the
+  column, then the table, and the student is asked (import, block paste) or told (typed cell) when
+  neither settles it. Never let it pass as a decimal in silence.
+- **The results panel has a fixed height to fill.** The action buttons and Reset All keep their
+  place at the foot of the right column; long results shrink (`createFitControlsColumn.ts`).
 
 ## Accessibility
 
@@ -116,11 +128,16 @@ Follows the fleet pattern: `DataLabScreenSummaryContent` (live `currentDetailsCo
 `fitText.ts`), a `pdomOrder` wrapper in the screen view, `DataLabKeyboardHelpContent`, and a11y
 strings under `a11y.dataLab` in each locale.
 
-- The two range edges are focusable `div`s with a `KeyboardListener`: ←/→ step to the neighbouring
+- The two range edges are `role="slider"` `div`s (value, limits and value text set in
+  `PlotNode.describeHandle`) with a `KeyboardListener`: ←/→ step to the neighbouring
   data point, Shift+←/→ move 1/100 of the axis, Page Up/Down move ten points, Home/End go to the
-  ends of the data. Set each handle's `visible` once per update — hiding and re-showing a focused
+  ends of the data. From the keyboard an edge stops at the other one. Set each handle's `visible` once per update — hiding and re-showing a focused
   handle drops its focus.
 - The range fields are the exact, non-pointer path to the same selection.
+- `ResultsPanel` repeats its drawn lines as a list in the PDOM; the drawn text itself is hidden
+  from screen readers.
+- The PDOM status region is the **only** announcement of a new fit. It waits for the end of a range
+  gesture and for a pause (`ANNOUNCEMENT.DELAY_MS`); do not add a context response beside it.
 - Inclusion is never shown by color alone: included points are filled and excluded ones hollow;
   included table rows carry a check mark as well as a tint.
 - **Known gap:** the HTML controls (table, column choosers, range fields) live in the visual DOM
@@ -159,6 +176,7 @@ Deliberate departures from fleet conventions, kept here to explain them. No Bato
 | `tests/fixtures/nist/` | NIST `.dat` files; the test reads data and certified values from the same file |
 | `tests/common/model/parseTable.test.ts` | Parser and table-editing cases |
 | `tests/common/model/importFormats.test.ts` | Space-aligned files, title lines, units rows, single decimal-comma column, grouped thousands, text encodings |
+| `tests/common/model/commaReading.test.ts` | Grouped thousands against decimal commas: import, typed cells, pasted blocks |
 | `tests/common/model/columnFormula.test.ts` | Formula grammar, chained formulas, `derivative` and `integral` |
 | `tests/common/model/curveModels.test.ts`, `exponentialFit.test.ts` | Nonlinear models against SciPy reference values |
 | `tests/data-lab/model/DataLabModel.test.ts` | One fit per edit, undo/redo, column choices through structural edits, opening a run with a pin |
@@ -167,6 +185,7 @@ Deliberate departures from fleet conventions, kept here to explain them. No Bato
 | `tests/data-lab/view/GraphView.test.ts` | Zoom follows the column on each axis, not its position |
 | `tests/common/model/includedRows.test.ts` | Inclusive bounds, unsorted x, repeated x, missing values |
 | `tests/common/model/formatFit.test.ts` | Units and rounding to the uncertainty |
+| `tests/common/view/axisTicks.test.ts`, `curveSamples.test.ts` | Distinct tick labels at any size; drawn height of narrow peaks, branches near an asymptote |
 | `tests/common/view/axisRange.test.ts` | Zoom keeps its anchor, refuses to collapse; pan; padding |
 | `tests/common/model/exportCsv.test.ts` | Sample-dataset expectations, export columns, export → import round trip |
 | `tests/browser/workflow.spec.ts` | End-to-end in Chromium: typed range, dragged range, keyboard range, wheel zoom, axis-drag pan, pinch (CDP touch events), auto scale, table edit and paste, undo/redo, import dialog, reload recovery of runs, CSV download, clipboard. Page positions are computed from the screen view's transform, because the sim is not at scale 1 in the test viewport |

@@ -123,7 +123,8 @@ const SUPERSCRIPTS: Record<string, string> = {
   "9": "⁹",
 };
 
-function superscript(exponent: number): string {
+/** An integer as superscript characters: −3 gives "⁻³". */
+export function superscript(exponent: number): string {
   return [...String(exponent)].map((char) => SUPERSCRIPTS[char] ?? char).join("");
 }
 

@@ -9,16 +9,21 @@
  * straight in.
  */
 
+import { StringUtils } from "scenerystack/phetcommon";
 import { columnLabel, type Dataset, isNumericColumn } from "../../common/model/Dataset.js";
-import { type Delimiter, type ParseOptions, parseTable } from "../../common/model/parseTable.js";
+import { parseNumber } from "../../common/model/parseNumber.js";
+import { type Delimiter, type ParsedTable, type ParseOptions, parseTable } from "../../common/model/parseTable.js";
 import { createOption } from "../../common/view/createOption.js";
 import { openDialog } from "../../common/view/openDialog.js";
 import { IMPORT } from "../../DataLabConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
 
-/** A reading is doubtful when a column came out with no numbers in it at all. */
-export function isDoubtfulImport(dataset: Dataset): boolean {
-  return dataset.rowCount > 0 && dataset.columns.some((column) => !isNumericColumn(column));
+/**
+ * A reading is doubtful when a column came out with no numbers in it at all, or when
+ * nothing says whether "1,234" is a decimal or a little over a thousand.
+ */
+export function isDoubtfulImport({ dataset, doubtfulCell }: ParsedTable): boolean {
+  return doubtfulCell !== null || (dataset.rowCount > 0 && dataset.columns.some((column) => !isNumericColumn(column)));
 }
 
 const AUTOMATIC = "auto";
@@ -34,7 +39,6 @@ export function reviewImport(
   });
   const note = document.createElement("p");
   note.style.margin = "0";
-  note.textContent = labels.importHelpStringProperty.value;
   const form = document.createElement("div");
   form.style.cssText = "display: grid; grid-template-columns: auto 1fr; gap: 0.4em 0.8em; align-items: center;";
   body.append(note, form);
@@ -96,6 +100,15 @@ export function reviewImport(
   skipped.value = String(parsed.skippedLines);
   header.checked = parsed.hasHeader;
   units.checked = parsed.hasUnitsRow;
+  const { doubtfulCell } = parsed;
+  note.textContent =
+    doubtfulCell === null
+      ? labels.importHelpStringProperty.value
+      : StringUtils.fillIn(labels.importCommaHelpStringProperty.value, {
+          text: doubtfulCell,
+          grouped: parseNumber(doubtfulCell, false),
+          decimal: parseNumber(doubtfulCell, true),
+        });
 
   const draw = () => {
     const cell = (tag: "th" | "td", content: string, valid = true) => {
@@ -110,7 +123,13 @@ export function reviewImport(
     const rows = Array.from({ length: Math.min(dataset.rowCount, IMPORT.PREVIEW_ROWS) }, (_, r) => {
       const tr = document.createElement("tr");
       tr.append(
-        ...dataset.columns.map((column) => cell("td", column.texts[r] ?? "", Number.isFinite(column.values[r]))),
+        ...dataset.columns.map((column) => {
+          const content = column.texts[r] ?? "";
+          const value = column.values[r] as number;
+          // The text of a cell with a comma does not show how it was read.
+          const reading = content.includes(",") && Number.isFinite(value) ? ` → ${value}` : "";
+          return cell("td", content + reading, Number.isFinite(value));
+        }),
       );
       return tr;
     });
@@ -144,5 +163,5 @@ export function reviewImport(
   button(labels.cancelFormulaStringProperty.value, close);
   draw();
   show();
-  importButton.focus();
+  (doubtfulCell === null ? importButton : decimal).focus();
 }

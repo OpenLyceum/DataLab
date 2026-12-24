@@ -6,12 +6,15 @@
  *
  * Handles what real lab files contain: a byte-order mark, CRLF line ends, comma,
  * tab or semicolon delimiters, quoted fields, a header row with units written as
- * "Time (s)" or "Time [s]", blank cells, and decimal commas (read as decimals
- * only when the delimiter is not itself a comma).
+ * "Time (s)" or "Time [s]", blank cells, decimal commas (read as decimals only when
+ * the delimiter is not itself a comma) and grouped thousands. "1,234" could be either;
+ * the rest of its column, then of the table, decides, and failing that it is reported.
  */
 
 import { PARSE } from "../../DataLabConstants.js";
-import { type Column, createColumn, type Dataset, parseNumber } from "./Dataset.js";
+import { readCommas } from "./commaReading.js";
+import { type Column, createColumn, type Dataset } from "./Dataset.js";
+import { parseNumber } from "./parseNumber.js";
 
 /** A single space stands for "any run of spaces or tabs", as in whitespace-aligned data files. */
 export type Delimiter = "," | "\t" | ";" | " ";
@@ -25,6 +28,8 @@ export type ParsedTable = {
   readonly skippedLines: number;
   /** True when the row under the header was read as units. */
   readonly hasUnitsRow: boolean;
+  /** A cell such as "1,234" that nothing in the table settles (read as a decimal), or null. */
+  readonly doubtfulCell: string | null;
 };
 
 /** Every reading choice is guessed from the text unless it is given here. */
@@ -46,6 +51,9 @@ const HEADER_UNIT_PATTERN = /^(.*?)\s*[([]\s*([^)\]]*?)\s*[)\]]$/;
 
 /** A units cell is short: "m/s", "(°C)". Longer text is data. */
 const MAX_UNIT_LENGTH = 16;
+
+/** What loggers and spreadsheets write for a measurement that is not there. */
+const MISSING_VALUE_PATTERN = /^(nan|n\/?a|#n\/a|null|none|missing|[-–—?.]+)$/i;
 
 /** Splits text into rows of cells, honouring double-quoted fields (RFC 4180). */
 export function tokenize(text: string, delimiter: Delimiter): string[][] {
@@ -239,7 +247,7 @@ function countPreamble(rows: readonly (readonly string[])[], decimalComma: boole
 
 /** "(m/s)" or "[m/s]" or "m/s" as a bare unit. */
 function bareUnit(cell: string): string {
-  return cell.replace(/^[([]\s*/, "").replace(/\s*[)\]]$/, "");
+  return MISSING_VALUE_PATTERN.test(cell) ? "" : cell.replace(/^[([]\s*/, "").replace(/\s*[)\]]$/, "");
 }
 
 /** A units row sits between a header without units of its own and the numbers. */
@@ -247,7 +255,8 @@ function looksLikeUnitsRow(rows: readonly (readonly string[])[], isText: (cell: 
   const filled = (row: readonly string[] | undefined) => (row ?? []).filter((cell) => cell !== "");
   const second = filled(rows[1]);
   return (
-    second.length > 0 &&
+    // A row of nothing but "NaN" or "--" is a measurement that was not made.
+    second.some((cell) => !MISSING_VALUE_PATTERN.test(cell)) &&
     second.every((cell) => isText(cell) && cell.length <= MAX_UNIT_LENGTH) &&
     filled(rows[2]).some((cell) => !isText(cell)) &&
     (rows[0] ?? []).every((cell) => splitHeader(cell).unit === "")
@@ -297,20 +306,18 @@ export function parseTable(input: string, options: ParseOptions = {}): ParsedTab
   const unitsRow = hasUnitsRow ? (rows[1] ?? []) : [];
   const bodyRows = rows.slice((hasHeader ? 1 : 0) + (hasUnitsRow ? 1 : 0));
 
-  const columns: Column[] = [];
-  for (let c = 0; c < columnCount; c++) {
-    const header = hasHeader ? (firstRow[c] ?? "") : "";
-    const { name, unit } = splitHeader(header);
-    const texts = bodyRows.map((row) => row[c] ?? "");
-    columns.push(
-      createColumn(
-        name === "" ? defaultColumnName(c + 1) : name,
-        unit === "" ? bareUnit(unitsRow[c] ?? "") : unit,
-        texts,
-        decimalComma,
-      ),
+  const columnTexts = Array.from({ length: columnCount }, (_, c) => bodyRows.map((row) => row[c] ?? ""));
+  // An instruction about the decimal mark settles every comma.
+  const commas = decimalComma && options.decimalComma === undefined ? readCommas(columnTexts) : [];
+  const columns = columnTexts.map((texts, c): Column => {
+    const { name, unit } = splitHeader(hasHeader ? (firstRow[c] ?? "") : "");
+    return createColumn(
+      name === "" ? defaultColumnName(c + 1) : name,
+      unit === "" ? bareUnit(unitsRow[c] ?? "") : unit,
+      texts,
+      decimalComma && commas[c]?.reading !== "grouped",
     );
-  }
+  });
 
   return {
     dataset: { columns, rowCount: bodyRows.length },
@@ -319,5 +326,6 @@ export function parseTable(input: string, options: ParseOptions = {}): ParsedTab
     decimalComma,
     skippedLines,
     hasUnitsRow,
+    doubtfulCell: commas.find(({ doubtful }) => doubtful !== null)?.doubtful ?? null,
   };
 }

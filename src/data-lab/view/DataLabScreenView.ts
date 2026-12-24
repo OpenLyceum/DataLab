@@ -12,7 +12,7 @@
  * HTML elements mounted through Scenery's DOM node; everything else is Scenery.
  */
 
-import { Multilink, StringProperty } from "scenerystack/axon";
+import { Multilink, StringProperty, stepTimer, type TimerListener } from "scenerystack/axon";
 import { type EmptySelfOptions, optionize } from "scenerystack/phet-core";
 import { StringUtils } from "scenerystack/phetcommon";
 import { HBox, Node, RichText, Text, VBox } from "scenerystack/scenery";
@@ -23,6 +23,7 @@ import { Utterance } from "scenerystack/utterance-queue";
 import { FLAT_RESET_ALL_BUTTON_OPTIONS } from "../../common/DataLabButtonOptions.js";
 import DataLabColors from "../../DataLabColors.js";
 import {
+  ANNOUNCEMENT,
   FONTS,
   LAYOUT,
   PLOT_HEIGHT,
@@ -95,7 +96,11 @@ export class DataLabScreenView extends ScreenView {
       2 * SCREEN_VIEW_MARGIN -
       aroundTable.reduce((sum, row) => sum + row.height, 0) -
       aroundTable.length * LAYOUT.STACK_SPACING;
-    const table = new DataTableNode(model, { width: TABLE_WIDTH, height: tableHeight });
+    const table = new DataTableNode(model, {
+      width: TABLE_WIDTH,
+      height: tableHeight,
+      messageProperty: this.messageProperty,
+    });
     const leftColumn = new VBox({
       align: "left",
       spacing: LAYOUT.STACK_SPACING,
@@ -125,7 +130,7 @@ export class DataLabScreenView extends ScreenView {
     });
 
     // ── Range ─────────────────────────────────────────────────────────────────
-    const rangeRow = createRangeControls(model, graphView.rectangleSelectionProperty);
+    const rangeRow = createRangeControls(model, graphView.rectangleSelectionProperty, this.messageProperty);
     const clearRangeButton = createIconButton(Icons.clearRange(), labels.clearRangeStringProperty, () =>
       model.clearRange(),
     );
@@ -167,7 +172,6 @@ export class DataLabScreenView extends ScreenView {
     const pinLegend = new Text(labels.pinnedFitLegendStringProperty, {
       font: FONTS.NOTE,
       fill: DataLabColors.pinnedFitColorProperty,
-      maxWidth: RIGHT_COLUMN_WIDTH,
     });
     Multilink.multilink([model.rangeProperty, model.fitProperty, model.pinnedFitProperty], (range, fit, pin) => {
       pinButton.enabled = range !== null && fit.ok && pin === null;
@@ -199,18 +203,47 @@ export class DataLabScreenView extends ScreenView {
     const liveStatus = new Node({ tagName: "div", ariaRole: "status" });
     liveStatus.setPDOMAttribute("aria-live", "polite");
     liveStatus.setPDOMAttribute("aria-atomic", "true");
+    // The one announcement of a new fit: what came out, from which rows, and any notice.
+    // It waits until a gesture on the range is over and the changes have stopped, so
+    // that a drag or a held arrow key is announced once, with its final result.
+    const announce = () => {
+      const fitText = fitTextProperty.value;
+      const fit = StringUtils.fillIn(a11y.responses.fitUpdatedStringProperty.value, {
+        model: fitText.modelName,
+        result: fitText.mainResult,
+        status: fitText.status,
+      });
+      const announcement = [fit, logNotice.string, this.messageProperty.value].filter(Boolean).join(". ");
+      if (liveStatus.innerContent !== announcement) {
+        liveStatus.innerContent = announcement;
+      }
+    };
+    let announcementTimer: TimerListener | null = null;
+    const cancelAnnouncement = () => {
+      if (announcementTimer) {
+        stepTimer.clearTimeout(announcementTimer);
+        announcementTimer = null;
+      }
+    };
+    const scheduleAnnouncement = () => {
+      cancelAnnouncement();
+      if (!plot.isRangeGestureProperty.value) {
+        announcementTimer = stepTimer.setTimeout(() => {
+          announcementTimer = null;
+          announce();
+        }, ANNOUNCEMENT.DELAY_MS);
+      }
+    };
     Multilink.multilink(
       [fitTextProperty, graphView.hiddenCountProperty, labels.logHiddenStringProperty, this.messageProperty],
-      (fitText, hidden, pattern, message) => {
-        const notice = hidden ? StringUtils.fillIn(pattern, { count: hidden }) : "";
+      (fitText, hidden, pattern) => {
         statusText.string = fitText.status;
-        logNotice.string = notice;
-        const announcement = [fitText.status, notice, message].filter(Boolean).join(". ");
-        if (liveStatus.innerContent !== announcement) {
-          liveStatus.innerContent = announcement;
-        }
+        logNotice.string = hidden ? StringUtils.fillIn(pattern, { count: hidden }) : "";
+        scheduleAnnouncement();
       },
     );
+    plot.isRangeGestureProperty.lazyLink(scheduleAnnouncement);
+    announce();
     // The hint wraps rather than shrinking to fit one line, so it stays readable.
     const messageText = new RichText("", {
       font: FONTS.NOTE,
@@ -233,19 +266,6 @@ export class DataLabScreenView extends ScreenView {
     });
     this.addChild(belowPlots);
 
-    // ── Right column ──────────────────────────────────────────────────────────
-    const fitColumn = createFitControlsColumn(
-      model,
-      fitTextProperty,
-      graphs,
-      this.messageProperty,
-      [pinButton, compareButton, removePinButton],
-      [pinLegend],
-    );
-    fitColumn.node.top = bounds.minY + SCREEN_VIEW_MARGIN;
-    fitColumn.node.left = bounds.maxX - SCREEN_VIEW_MARGIN - RIGHT_COLUMN_WIDTH;
-    this.addChild(fitColumn.node);
-
     // ── Reset All ─────────────────────────────────────────────────────────────
     const resetAllButton = new ResetAllButton({
       ...FLAT_RESET_ALL_BUTTON_OPTIONS,
@@ -257,6 +277,22 @@ export class DataLabScreenView extends ScreenView {
       bottom: bounds.maxY - SCREEN_VIEW_MARGIN,
     });
     this.addChild(resetAllButton);
+
+    // ── Right column ──────────────────────────────────────────────────────────
+    const actionsWidth = RIGHT_COLUMN_WIDTH - resetAllButton.width - LAYOUT.STACK_SPACING;
+    pinLegend.maxWidth = actionsWidth;
+    const fitColumn = createFitControlsColumn(model, fitTextProperty, graphs, this.messageProperty, {
+      height: bounds.height - 2 * SCREEN_VIEW_MARGIN,
+      actionsWidth,
+      extraActions: [pinButton, compareButton, removePinButton],
+      footer: pinLegend,
+    });
+    fitColumn.node.top = bounds.minY + SCREEN_VIEW_MARGIN;
+    fitColumn.node.left = bounds.maxX - SCREEN_VIEW_MARGIN - RIGHT_COLUMN_WIDTH;
+    fitColumn.actions.left = fitColumn.node.left;
+    fitColumn.actions.bottom = bounds.maxY - SCREEN_VIEW_MARGIN;
+    this.addChild(fitColumn.node);
+    this.addChild(fitColumn.actions);
 
     // ── Keyboard / reading order ──────────────────────────────────────────────
     this.addChild(fitColumn.fitModelPopup);
@@ -290,6 +326,7 @@ export class DataLabScreenView extends ScreenView {
           rectangleCheckbox,
           liveStatus,
           fitColumn.fitModelComboBox,
+          fitColumn.resultsPanel,
           fitColumn.copyButton,
           fitColumn.exportGraphButton,
           pinButton,
@@ -301,16 +338,7 @@ export class DataLabScreenView extends ScreenView {
     );
 
     // ── Accessibility: context responses ──────────────────────────────────────
-    const fitUtterance = new Utterance();
-    const onFitTextChange = (fitText: { readonly modelName: string; readonly status: string }) => {
-      fitUtterance.alert = StringUtils.fillIn(a11y.responses.fitUpdatedStringProperty.value, {
-        model: fitText.modelName,
-        status: fitText.status,
-      });
-      this.addAccessibleContextResponse(fitUtterance);
-    };
-    fitTextProperty.lazyLink(onFitTextChange);
-
+    // A new fit is announced by the live status region above.
     const pinUtterance = new Utterance();
     const onPinChange = (pin: unknown) => {
       pinUtterance.alert = pin
@@ -320,20 +348,10 @@ export class DataLabScreenView extends ScreenView {
     };
     model.pinnedFitProperty.lazyLink(onPinChange);
 
-    const rangeUtterance = new Utterance();
-    const onRangeChange = (range: unknown) => {
-      if (range === null) {
-        rangeUtterance.alert = a11y.responses.rangeClearedStringProperty.value;
-        this.addAccessibleContextResponse(rangeUtterance);
-      }
-    };
-    model.rangeProperty.lazyLink(onRangeChange);
-
     this.addDisposable({
       dispose: () => {
-        fitTextProperty.unlink(onFitTextChange);
+        cancelAnnouncement();
         model.pinnedFitProperty.unlink(onPinChange);
-        model.rangeProperty.unlink(onRangeChange);
       },
     });
   }

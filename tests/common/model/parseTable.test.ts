@@ -4,10 +4,10 @@ import {
   columnLabel,
   deleteRow,
   isNumericColumn,
-  parseNumber,
   pasteBlock,
   setCell,
 } from "../../../src/common/model/Dataset.js";
+import { parseNumber } from "../../../src/common/model/parseNumber.js";
 import { parseTable, sniffDelimiter, splitHeader } from "../../../src/common/model/parseTable.js";
 
 describe("parseTable", () => {

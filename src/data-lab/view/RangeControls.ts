@@ -8,12 +8,16 @@
  * A field shows its bound rounded for reading. Only a field the student has
  * edited is read back: committing one bound must not replace the others with
  * their rounded text, which could move an edge off the data point it sits on.
+ *
+ * Only an empty field means "to the end of the data". Text that is not a number
+ * leaves the bound as it was and stays in the field, marked, to be corrected.
  */
 
-import { Multilink, type TReadOnlyProperty } from "scenerystack/axon";
+import { Multilink, type Property, type TReadOnlyProperty } from "scenerystack/axon";
+import { StringUtils } from "scenerystack/phetcommon";
 import { DOM, HBox, type Node, Text } from "scenerystack/scenery";
-import { parseNumber } from "../../common/model/Dataset.js";
 import { orderedRange, type XRange } from "../../common/model/includedRows.js";
+import { parseNumber } from "../../common/model/parseNumber.js";
 import DataLabColors from "../../DataLabColors.js";
 import { FONTS, HTML_CONTROL_FONT, LAYOUT, RANGE_FIELD_WIDTH } from "../../DataLabConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
@@ -27,7 +31,11 @@ const FIELD_DIGITS = LAYOUT.RANGE_FIELD_DIGITS;
  *   or while the range has y bounds (from a session file, say); otherwise they would be two
  *   unexplained empty boxes.
  */
-export function createRangeControls(model: DataLabModel, rectangleSelectionProperty: TReadOnlyProperty<boolean>): Node {
+export function createRangeControls(
+  model: DataLabModel,
+  rectangleSelectionProperty: TReadOnlyProperty<boolean>,
+  messageProperty: Property<string>,
+): Node {
   const labels = StringManager.getInstance().getLabelStrings();
   const a11y = StringManager.getInstance().getDataLabA11yStrings();
   const textOptions = { font: FONTS.CONTROL, fill: DataLabColors.textColorProperty };
@@ -61,28 +69,55 @@ export function createRangeControls(model: DataLabModel, rectangleSelectionPrope
   const maxYField = createField(labels.rectangleMaximumStringProperty, Y_FIELD_WIDTH);
   const fields = [minField, maxField, minYField, maxYField];
 
+  const isInvalid = (field: Field): boolean =>
+    field.edited && field.input.value.trim() !== "" && !Number.isFinite(parseNumber(field.input.value, true));
+
   /** The bound a field stands for: what was typed if it was edited, else the exact value it shows. */
   const boundOf = (field: Field): number | null => {
-    if (!field.edited) {
+    if (!field.edited || isInvalid(field)) {
       return field.shown;
     }
-    const value = parseNumber(field.input.value, true);
-    return Number.isFinite(value) ? value : null;
+    return field.input.value.trim() === "" ? null : parseNumber(field.input.value, true);
+  };
+
+  const mark = (field: Field, invalid: boolean) => {
+    field.input.setAttribute("aria-invalid", String(invalid));
+    field.input.style.outline = invalid ? `2px solid ${DataLabColors.tableInvalidTextColorProperty.value.toCSS()}` : "";
   };
 
   const show = (field: Field, value: number | null) => {
     field.shown = value;
     field.edited = false;
+    mark(field, false);
     field.input.value = value === null ? "" : String(Number(value.toPrecision(FIELD_DIGITS)));
   };
   const showRange = (range: XRange | null, yMin: number | null, yMax: number | null) => {
-    show(minField, range?.min ?? null);
-    show(maxField, range?.max ?? null);
-    show(minYField, range?.y?.min ?? yMin);
-    show(maxYField, range?.y?.max ?? yMax);
+    const values = [range?.min ?? null, range?.max ?? null, range?.y?.min ?? yMin, range?.y?.max ?? yMax];
+    fields.forEach((field, i) => {
+      if (!isInvalid(field)) {
+        show(field, values[i] ?? null);
+      }
+    });
+  };
+
+  let errorMessage = "";
+  const reportInvalid = () => {
+    const invalid = fields.filter(isInvalid);
+    for (const field of invalid) {
+      mark(field, true);
+    }
+    const [first] = invalid;
+    if (first) {
+      errorMessage = StringUtils.fillIn(labels.rangeInvalidStringProperty.value, { text: first.input.value.trim() });
+      messageProperty.value = errorMessage;
+    } else if (errorMessage !== "" && messageProperty.value === errorMessage) {
+      messageProperty.value = "";
+      errorMessage = "";
+    }
   };
 
   const commitRange = () => {
+    reportInvalid();
     const min = boundOf(minField);
     const max = boundOf(maxField);
     const yMin = boundOf(minYField);

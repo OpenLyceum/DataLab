@@ -101,6 +101,7 @@
     "rangeFrom": "Range from",
     "rangeTo": "to",
     "clearRange": "Clear range",
+    "rangeInvalid": "“{{text}}” is not a number, so the range has not changed.",
     "zoomToRange": "Zoom to range",
     "logX": "Log x",
     "logY": "Log y",
@@ -110,6 +111,7 @@
     "results": "Fit results",
     "exclude": "Exclude",
     "inFit": "In fit",
+    "cellCommaRead": "“{{text}}” was read as {{value}}. For {{grouped}}, type it without the comma.",
     "row": "Row",
     "pointsUsed": "Points used: {{count}}",
     "rmse": "RMSE = {{value}}",
@@ -126,6 +128,7 @@
     "importFailed": "No table found in that text.",
     "pasteHint": "Copy cells in a spreadsheet, then press Ctrl+V here.",
     "copied": "Results copied.",
+    "copyFailed": "The results could not be copied: the browser refused access to the clipboard.",
     "localOnly": "Edits are saved in this browser when storage is available.",
     "undo": "Undo",
     "redo": "Redo",
@@ -137,6 +140,8 @@
     "nextRows": "Next rows",
     "importOptions": "Import options",
     "importHelp": "Some columns hold no numbers. Check how the text is read, then import.",
+    "importCommaHelp": "“{{text}}” could mean {{grouped}} or {{decimal}}. Choose the decimal mark, check the preview, then import.",
+    "pasteCommaHelp": "The pasted cells do not show whether a comma is a decimal mark or separates thousands. Which is it?",
     "importDelimiter": "Separator",
     "importAutomatic": "Automatic",
     "importComma": "Comma",
@@ -162,7 +167,7 @@
         "controlArea": "The control area has buttons to open a CSV file, paste a table, load sample data, add a row and export; choosers for the x and y columns and the fit model; fields for the range of x used by the fit; and a Reset All button that clears the range and keeps your data.",
         "interactionHint": "Open or paste your data, choose the columns, then set a range to fit only part of the data."
       },
-      "currentDetails": "{{status}} {{model}} fit.",
+      "currentDetails": "{{status}} {{model}} fit. {{results}}",
       "controls": {
         "dataTable": "Data table",
         "rangeStart": "Range start",
@@ -186,10 +191,9 @@
         "moveToEnds": "Move to first or last point"
       },
       "responses": {
-        "fitUpdated": "{{model}} fit updated. {{status}}.",
+        "fitUpdated": "{{model}} fit: {{result}}. {{status}}",
         "fitPinned": "Current fit pinned for comparison.",
-        "pinRemoved": "Pinned fit removed.",
-        "rangeCleared": "Selection range cleared."
+        "pinRemoved": "Pinned fit removed."
       }
     }
   },

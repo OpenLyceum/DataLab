@@ -262,3 +262,38 @@ describe("weighted least squares", () => {
     });
   });
 });
+
+describe("rounding and extreme weights", () => {
+  it("reports no scatter for points exactly on a line", () => {
+    const xs = [0.1, 0.2, 0.3, 0.4, 0.7];
+    const fit = fitModel("linear", xs, xs);
+    expect(fit.ok && fit.rmse).toBe(0);
+    expect(fit.ok && fit.standardErrors).toEqual([0, 0]);
+  });
+
+  it("still fits a line when one uncertainty is far smaller than the others", () => {
+    for (const heavy of [0, 2, 4]) {
+      const xs = [0, 1, 2, 3, 5];
+      const ys = [1, 3, 4, 8, 11];
+      const fit = fitModel(
+        "linear",
+        xs,
+        ys,
+        xs.map((_, i) => (i === heavy ? 1e-11 : 1)),
+      );
+      expect(fit.ok).toBe(true);
+      // The line is pinned to the heavy point; the others set its slope about that point.
+      const x0 = xs[heavy] as number;
+      const y0 = ys[heavy] as number;
+      const slope =
+        xs.reduce((sum, x, i) => sum + (x - x0) * ((ys[i] as number) - y0), 0) /
+        xs.reduce((sum, x) => sum + (x - x0) ** 2, 0);
+      const slopeError = 1 / Math.sqrt(xs.reduce((sum, x) => sum + (x - x0) ** 2, 0));
+      if (fit.ok) {
+        expect(fit.parameters[0]).toBeCloseTo(slope, 10);
+        expect(fit.predict(x0)).toBeCloseTo(y0, 10);
+        expect(fit.standardErrors?.[0]).toBeCloseTo(slopeError, 10);
+      }
+    }
+  });
+});

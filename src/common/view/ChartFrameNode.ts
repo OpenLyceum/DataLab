@@ -9,51 +9,13 @@
  */
 
 import { ChartRectangle, ChartTransform, GridLineSet, TickLabelSet, TickMarkSet } from "scenerystack/bamboo";
-import { Range, toFixed } from "scenerystack/dot";
+import { Range } from "scenerystack/dot";
 import { Shape } from "scenerystack/kite";
 import { Orientation } from "scenerystack/phet-core";
 import { Node, Rectangle, Text } from "scenerystack/scenery";
 import DataLabColors from "../../DataLabColors.js";
-import { CHART_FRAME, CHART_TICKS, FONTS } from "../../DataLabConstants.js";
-import { axisValue } from "./axisRange.js";
-
-function formatLogTick(coordinate: number, step: number): string {
-  const digits = Math.min(15, Math.max(3, decimalsFor(step) + 2));
-  const value = axisValue(coordinate, true);
-  return String(Number(value.toPrecision(digits)));
-}
-
-/** A "nice" tick spacing (1, 2 or 5 × 10ⁿ) giving about `targetTicks` ticks across `span`. */
-function niceStep(span: number, targetTicks: number = CHART_TICKS.DEFAULT_DIVISIONS): number {
-  if (!(span > 0 && Number.isFinite(span))) {
-    return 1;
-  }
-  const raw = span / targetTicks;
-  const magnitude = 10 ** Math.floor(Math.log10(raw));
-  const normalized = raw / magnitude;
-  const nice =
-    normalized < CHART_TICKS.UNIT_THRESHOLD
-      ? 1
-      : normalized < CHART_TICKS.TWO_THRESHOLD
-        ? 2
-        : normalized < CHART_TICKS.FIVE_THRESHOLD
-          ? 5
-          : 10;
-  return nice * magnitude;
-}
-
-/** Decimals needed to print multiples of `step` exactly. */
-function decimalsFor(step: number): number {
-  return Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-}
-
-function formatTick(value: number, step: number): string {
-  const decimals = decimalsFor(step);
-  if (decimals <= CHART_FRAME.MAX_TICK_DECIMALS && Math.abs(value) < CHART_FRAME.MAX_FIXED_TICK) {
-    return toFixed(value, decimals);
-  }
-  return String(Number(value.toPrecision(CHART_FRAME.MAX_TICK_DECIMALS)));
-}
+import { CHART_FRAME, FONTS } from "../../DataLabConstants.js";
+import { linearTickFormat, logTickFormat, niceStep, type TickFormat } from "./axisTicks.js";
 
 export type ChartFrameNodeOptions = {
   readonly viewWidth: number;
@@ -69,15 +31,21 @@ export class ChartFrameNode extends Node {
   public readonly chartRectangle: ChartRectangle;
   /** Clipped to the plot area; add data marks here. */
   public readonly plotLayer: Node;
-  public readonly xAxisLabel: Text;
-  public readonly yAxisLabel: Text;
+  private readonly xAxisLabel: Text;
+  private readonly yAxisLabel: Text;
   /** Invisible strips over the axes: wheel over one zooms that axis, a drag pans it. */
   public readonly xAxisStrip: Rectangle;
   public readonly yAxisStrip: Rectangle;
   private readonly xTickLabels: TickLabelSet;
   private readonly yTickLabels: TickLabelSet;
-  private logX = false;
-  private logY = false;
+  /** An offset or a power of ten shared by the numbers of an axis, written once at its end. */
+  private readonly xAxisNote: Text;
+  private readonly yAxisNote: Text;
+  private xFormat: TickFormat = { label: String, note: "" };
+  private yFormat: TickFormat = this.xFormat;
+  /** What the tick labels on show were written with. */
+  private xFormatKey = "";
+  private yFormatKey = "";
   public readonly viewWidth: number;
   public readonly viewHeight: number;
 
@@ -111,11 +79,7 @@ export class ChartFrameNode extends Node {
     // Ticks and their labels straddle the plot edge; they must not take pointer
     // events meant for the plot or the axis strips.
     const tickOptions = { edge: "min" as const, stroke: DataLabColors.textColorProperty, pickable: false };
-    const createLabel = (step: () => number, log: () => boolean) => (value: number) =>
-      new Text(log() ? formatLogTick(value, step()) : formatTick(value, step()), {
-        font: FONTS.TICK_LABEL,
-        fill: DataLabColors.textColorProperty,
-      });
+    const labelOptions = { font: FONTS.TICK_LABEL, fill: DataLabColors.textColorProperty };
 
     const xGrid = new GridLineSet(chartTransform, Orientation.HORIZONTAL, 1, gridOptions);
     const yGrid = new GridLineSet(chartTransform, Orientation.VERTICAL, 1, gridOptions);
@@ -124,10 +88,8 @@ export class ChartFrameNode extends Node {
     const yTickLabels = new TickLabelSet(chartTransform, Orientation.VERTICAL, 1, {
       edge: "min",
       pickable: false,
-      createLabel: createLabel(
-        () => this.yStep,
-        () => this.logY,
-      ),
+      createLabel: (value: number) =>
+        new Text(this.yFormat.label(value), { ...labelOptions, maxWidth: CHART_FRAME.Y_TICK_LABEL_MAX_WIDTH }),
     });
     this.xSets = [xGrid, xTicks];
     this.yTickLabels = yTickLabels;
@@ -140,10 +102,8 @@ export class ChartFrameNode extends Node {
     this.xTickLabels = new TickLabelSet(chartTransform, Orientation.HORIZONTAL, 1, {
       edge: "min",
       pickable: false,
-      createLabel: createLabel(
-        () => this.xStep,
-        () => this.logX,
-      ),
+      createLabel: (value: number) =>
+        new Text(this.xFormat.label(value), { ...labelOptions, maxWidth: CHART_FRAME.X_TICK_LABEL_MAX_WIDTH }),
     });
     this.xSets.push(this.xTickLabels);
 
@@ -181,34 +141,50 @@ export class ChartFrameNode extends Node {
     this.addChild(this.xAxisLabel);
     this.addChild(this.yAxisLabel);
 
-    const layout = () => {
-      this.xAxisLabel.centerX = viewWidth / 2;
-      this.xAxisLabel.top = viewHeight + CHART_FRAME.X_LABEL_OFFSET;
-      this.yAxisLabel.centerX = -CHART_FRAME.Y_LABEL_OFFSET;
-      this.yAxisLabel.centerY = viewHeight / 2;
-    };
-    layout();
-    this.xAxisLabel.boundsProperty.lazyLink(layout);
-    this.yAxisLabel.boundsProperty.lazyLink(layout);
+    this.xAxisNote = new Text("", { ...labelOptions, pickable: false, maxWidth: viewWidth / 2 });
+    this.yAxisNote = new Text("", { ...labelOptions, pickable: false, maxWidth: viewWidth });
+    this.addChild(this.xAxisNote);
+    this.addChild(this.yAxisNote);
+
+    this.layoutLabels();
+  }
+
+  /** Names the axes. */
+  public setAxisLabels(x: string, y: string): void {
+    this.xAxisLabel.string = x;
+    this.yAxisLabel.string = y;
+    this.layoutLabels();
+  }
+
+  /** Puts the axis labels and notes around the tick labels, whose width follows the data. */
+  private layoutLabels(): void {
+    const { viewWidth, viewHeight } = this;
+    this.xAxisNote.right = viewWidth;
+    this.xAxisNote.top = viewHeight + CHART_FRAME.X_LABEL_OFFSET;
+    this.xAxisLabel.maxWidth = viewWidth - (this.xAxisNote.string === "" ? 0 : 2 * this.xAxisNote.width);
+    this.xAxisLabel.centerX = viewWidth / 2;
+    this.xAxisLabel.top = viewHeight + CHART_FRAME.X_LABEL_OFFSET;
+    this.yAxisNote.left = 0;
+    this.yAxisNote.bottom = -CHART_FRAME.Y_NOTE_GAP;
+    const tickLabelsLeft = this.yTickLabels.bounds.isFinite() ? this.yTickLabels.left : 0;
+    this.yAxisLabel.centerX = Math.min(
+      -CHART_FRAME.Y_LABEL_OFFSET,
+      tickLabelsLeft - CHART_FRAME.Y_LABEL_GAP - this.yAxisLabel.width / 2,
+    );
+    this.yAxisLabel.centerY = viewHeight / 2;
   }
 
   /** Shows or hides the numbers and the label under the x axis (hidden when a graph below shares the axis). */
   public setXLabelsVisible(visible: boolean): void {
     this.xTickLabels.visible = visible;
     this.xAxisLabel.visible = visible;
+    this.xAxisNote.visible = visible;
   }
 
   /** Sets both axis ranges and picks tick spacings to suit them. */
   public setRanges(xRange: Range, yRange: Range, logX = false, logY = false): void {
-    const refreshX = logX !== this.logX;
-    const refreshY = logY !== this.logY;
-    this.logX = logX;
-    this.logY = logY;
     const xStep = niceStep(xRange.getLength(), CHART_FRAME.X_TICK_COUNT);
     const yStep = niceStep(yRange.getLength(), this.yTickCount);
-    const invalidateX = refreshX || (logX && xStep !== this.xStep);
-    const invalidateY = refreshY || (logY && yStep !== this.yStep);
-
     // Widen the spacing before the range grows and narrow it after the range
     // shrinks, so the tick sets never try to lay out thousands of ticks.
     const applySpacing = (growing: boolean) => {
@@ -229,11 +205,22 @@ export class ChartFrameNode extends Node {
     this.chartTransform.setModelXRange(xRange);
     this.chartTransform.setModelYRange(yRange);
     applySpacing(false);
-    if (invalidateX) {
+    this.xFormat = logX ? logTickFormat(xStep) : linearTickFormat(xRange, xStep);
+    this.yFormat = logY ? logTickFormat(yStep) : linearTickFormat(yRange, yStep);
+    // A label is made once per tick value and kept, so a change of format — the
+    // decimals, the offset, the power of ten — has to replace the ones already made.
+    const xFormatKey = `${logX} ${xStep} ${this.xFormat.note}`;
+    if (xFormatKey !== this.xFormatKey) {
+      this.xFormatKey = xFormatKey;
+      this.xAxisNote.string = this.xFormat.note;
       this.xTickLabels.invalidateTickLabelSet();
     }
-    if (invalidateY) {
+    const yFormatKey = `${logY} ${yStep} ${this.yFormat.note}`;
+    if (yFormatKey !== this.yFormatKey) {
+      this.yFormatKey = yFormatKey;
+      this.yAxisNote.string = this.yFormat.note;
       this.yTickLabels.invalidateTickLabelSet();
     }
+    this.layoutLabels();
   }
 }

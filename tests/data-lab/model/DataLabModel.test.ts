@@ -4,6 +4,7 @@
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
+import { createColumn } from "../../../src/common/model/Dataset.js";
 import { parseTable } from "../../../src/common/model/parseTable.js";
 import { DataLabModel } from "../../../src/data-lab/model/DataLabModel.js";
 import type { Session } from "../../../src/data-lab/model/sessionFile.js";
@@ -157,7 +158,61 @@ describe("column choices follow the table", () => {
     expect(model.rangeProperty.value).toEqual({ min: 1, max: 3 });
     model.deleteColumn(0);
     expect(model.rangeProperty.value).toBeNull();
+    // The next numeric column that y does not already show.
+    expect(model.yColumnProperty.value?.name).toBe("x");
+    expect(model.xColumnProperty.value?.name).toBe("sigma");
+  });
+
+  /** A table of blank cells, opened with the given columns on the axes. */
+  function openBlank(xColumn: number, yColumn: number): DataLabModel {
+    const model = createModel();
+    const blank = createColumn("", "", ["", "", "", ""]);
+    model.loadSession({
+      dataset: {
+        rowCount: 4,
+        columns: ["Column 1", "Column 2", "Column 3"].map((name) => ({ ...blank, name })),
+      },
+      xColumn,
+      yColumn,
+      uncertaintyColumn: -1,
+      model: "linear",
+      range: null,
+      pin: null,
+      logX: false,
+      logY: false,
+      showResiduals: true,
+    });
+    return model;
+  }
+
+  // −1 is what sessions saved from a new run by earlier releases hold.
+  it.each([
+    [0, 1],
+    [-1, -1],
+  ])("plots typed columns against each other, never one against itself (axes %d, %d)", (x, y) => {
+    const model = openBlank(x, y);
+    ["1", "2", "3", "4"].forEach((text, row) => {
+      model.setCell(row, 0, text);
+      expect(model.fitProperty.value.ok).toBe(false);
+    });
+    ["2", "5", "7", "12"].forEach((text, row) => {
+      model.setCell(row, 1, text);
+    });
     expect(model.xColumnIndexProperty.value).toBe(0);
+    expect(model.yColumnIndexProperty.value).toBe(1);
+    const fit = model.fitProperty.value;
+    expect(fit.ok && fit.parameters[0]).toBeCloseTo(3.2, 12);
+  });
+
+  it("keeps y on its column while its only number is retyped", () => {
+    const model = openBlank(0, 1);
+    model.setCell(0, 0, "1");
+    model.setCell(0, 1, "2");
+    model.setCell(0, 2, "3");
+    model.setCell(0, 1, "");
+    expect(model.yColumnIndexProperty.value).toBe(1);
+    model.setCell(0, 1, "4");
+    expect(model.yColumnIndexProperty.value).toBe(1);
   });
 
   it("preserves both rectangle bounds when an unrelated deletion reindexes the axes", () => {

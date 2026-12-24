@@ -19,15 +19,24 @@
  * Pressing Enter in the last row adds a row, so a column can be typed in one go.
  */
 
-import { Multilink } from "scenerystack/axon";
+import { Multilink, type Property } from "scenerystack/axon";
 import { StringUtils } from "scenerystack/phetcommon";
 import { DOM, Node } from "scenerystack/scenery";
-import { canDeleteColumn, columnLabel, type Dataset } from "../../common/model/Dataset.js";
+import type { CommaReading } from "../../common/model/commaReading.js";
+import {
+  canDeleteColumn,
+  columnLabel,
+  type Dataset,
+  doubtfulBlockCell,
+  isDoubtfulEdit,
+} from "../../common/model/Dataset.js";
+import { parseNumber } from "../../common/model/parseNumber.js";
 import { splitHeader, tokenize } from "../../common/model/parseTable.js";
 import DataLabColors from "../../DataLabColors.js";
 import { TABLE } from "../../DataLabConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
 import type { DataLabModel } from "../model/DataLabModel.js";
+import { chooseCommaReading } from "./chooseCommaReading.js";
 import { editCalculatedColumn } from "./editCalculatedColumn.js";
 
 const CHECK_MARK = "✓";
@@ -35,6 +44,8 @@ const CHECK_MARK = "✓";
 export type DataTableNodeOptions = {
   readonly width: number;
   readonly height: number;
+  /** Takes a notice when a typed cell could be read in two ways. */
+  readonly messageProperty: Property<string>;
 };
 
 export class DataTableNode extends Node {
@@ -261,7 +272,16 @@ export class DataTableNode extends Node {
           let discardingDraft = false;
           input.addEventListener("change", () => {
             if (!discardingDraft) {
-              model.setCell(r, c, input.value.trim());
+              const text = input.value.trim();
+              const doubtful = isDoubtfulEdit(model.datasetProperty.value, c, text);
+              model.setCell(r, c, text);
+              if (doubtful) {
+                options.messageProperty.value = StringUtils.fillIn(labels.cellCommaReadStringProperty.value, {
+                  text,
+                  value: parseNumber(text, true),
+                  grouped: parseNumber(text, false),
+                });
+              }
             }
           });
           input.addEventListener("keydown", (event) => {
@@ -292,8 +312,16 @@ export class DataTableNode extends Node {
               discardingDraft = true;
               input.blur();
               discardingDraft = false;
-              model.pasteBlock(r, c, block);
-              focusCell(r, c);
+              const paste = (doubtfulReading?: CommaReading) => {
+                model.pasteBlock(r, c, block, doubtfulReading);
+                focusCell(r, c);
+              };
+              const doubtful = doubtfulBlockCell(model.datasetProperty.value, c, block);
+              if (doubtful === null) {
+                paste();
+              } else {
+                chooseCommaReading(doubtful, paste, () => focusCell(r, c));
+              }
             }
           });
           rowInputs.push(input);

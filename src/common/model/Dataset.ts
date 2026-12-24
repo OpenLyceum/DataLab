@@ -16,6 +16,8 @@ import {
   formulaReferences,
   shiftFormulaAfterDeletion,
 } from "./columnFormula.js";
+import { type CommaReading, establishedReading, isDoubtfulCell, parseCell, readCommas } from "./commaReading.js";
+import { parseNumber } from "./parseNumber.js";
 
 /** Significant figures shown in a calculated cell; the value itself keeps full precision. */
 const CALCULATED_DIGITS = 12;
@@ -36,35 +38,6 @@ export type Dataset = {
   /** Manually excluded row indices, independent of the selected fit range. */
   readonly excludedRows?: readonly number[];
 };
-
-const NUMBER_PATTERN = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
-const DECIMAL_COMMA_PATTERN = /^[+-]?(\d+,?\d*|,\d+)([eE][+-]?\d+)?$/;
-/** Thousands grouped by commas with a decimal point, and the reverse. */
-const GROUPED_POINT_PATTERN = /^[+-]?\d{1,3}(,\d{3})+(\.\d*)?$/;
-const GROUPED_COMMA_PATTERN = /^[+-]?\d{1,3}(\.\d{3})+(,\d*)?$/;
-
-/**
- * Reads a cell as a number, or NaN. With `decimalComma`, "1,5" reads as 1.5 —
- * used for tables whose delimiter is not a comma.
- */
-export function parseNumber(text: string, decimalComma = false): number {
-  const trimmed = text.trim().replace(/−/g, "-");
-  if (NUMBER_PATTERN.test(trimmed)) {
-    return Number(trimmed);
-  }
-  if (decimalComma && DECIMAL_COMMA_PATTERN.test(trimmed)) {
-    return Number(trimmed.replace(",", "."));
-  }
-  // "1,234.5" and "1,234,567" can only be grouped thousands. "1,234" alone is
-  // grouped only where a comma is not a decimal mark.
-  if (GROUPED_POINT_PATTERN.test(trimmed) && (!decimalComma || /\.|,.*,/.test(trimmed))) {
-    return Number(trimmed.replace(/,/g, ""));
-  }
-  if (decimalComma && GROUPED_COMMA_PATTERN.test(trimmed) && /,|\..*\./.test(trimmed)) {
-    return Number(trimmed.replace(/\./g, "").replace(",", "."));
-  }
-  return Number.NaN;
-}
 
 export function createColumn(name: string, unit: string, texts: readonly string[], decimalComma = false): Column {
   return { name, unit, texts, values: texts.map((text) => parseNumber(text, decimalComma)) };
@@ -139,14 +112,18 @@ function replaceColumn(dataset: Dataset, columnIndex: number, column: Column): D
   return { ...dataset, columns: dataset.columns.map((existing, i) => (i === columnIndex ? column : existing)) };
 }
 
-/** Replaces one cell's text. Typed cells accept either decimal mark. */
+/**
+ * Replaces one cell's text. Typed cells accept either decimal mark; "1,234" is read
+ * as the column's other cells are, and as a decimal when they do not say.
+ */
 export function setCell(dataset: Dataset, rowIndex: number, columnIndex: number, text: string): Dataset {
   const column = dataset.columns[columnIndex];
   if (!column || column.formula !== undefined || rowIndex < 0 || rowIndex >= dataset.rowCount) {
     return dataset;
   }
+  const value = parseCell(text, establishedReading(column));
   const texts = column.texts.map((existing, i) => (i === rowIndex ? text : existing));
-  const values = column.values.map((existing, i) => (i === rowIndex ? parseNumber(text, true) : existing));
+  const values = column.values.map((existing, i) => (i === rowIndex ? value : existing));
   return recalculateColumns(replaceColumn(dataset, columnIndex, { ...column, texts, values }));
 }
 
@@ -223,16 +200,42 @@ export function deleteColumn(dataset: Dataset, columnIndex: number): Dataset {
   return { ...dataset, columns };
 }
 
+/** True when `text`, typed into the column, was read as a decimal but could be grouped thousands. */
+export function isDoubtfulEdit(dataset: Dataset, columnIndex: number, text: string): boolean {
+  const column = dataset.columns[columnIndex];
+  return column !== undefined && column.formula === undefined && isDoubtfulCell(column, text);
+}
+
+function blockCommas(dataset: Dataset, columnIndex: number, block: readonly (readonly string[])[]) {
+  const targets = dataset.columns.slice(columnIndex);
+  return readCommas(
+    targets.map((column, offset) => (column.formula === undefined ? block.map((cells) => cells[offset] ?? "") : [])),
+    (offset) => establishedReading(targets[offset] as Column),
+  );
+}
+
+/** A cell of the block that could be read as a decimal or as grouped thousands, or null when none could. */
+export function doubtfulBlockCell(
+  dataset: Dataset,
+  columnIndex: number,
+  block: readonly (readonly string[])[],
+): string | null {
+  return blockCommas(dataset, columnIndex, block).find(({ doubtful }) => doubtful !== null)?.doubtful ?? null;
+}
+
 /**
  * Writes a pasted block of cells into the table starting at (rowIndex, columnIndex),
  * adding rows as needed. Cells that fall to the right of the last column are dropped.
+ * `doubtfulReading` settles the columns whose commas could be read either way.
  */
 export function pasteBlock(
   dataset: Dataset,
   rowIndex: number,
   columnIndex: number,
   block: readonly (readonly string[])[],
+  doubtfulReading: CommaReading = "decimal",
 ): Dataset {
+  const commas = blockCommas(dataset, columnIndex, block);
   const extra = Math.max(0, rowIndex + block.length - dataset.rowCount);
   const result =
     extra === 0
@@ -253,12 +256,13 @@ export function pasteBlock(
     }
     const texts = [...column.texts];
     const values = [...column.values];
+    const { reading, doubtful } = commas[offset] as (typeof commas)[number];
     let changed = false;
     block.forEach((cells, r) => {
       const text = cells[offset];
       if (text !== undefined) {
         texts[rowIndex + r] = text;
-        values[rowIndex + r] = parseNumber(text, true);
+        values[rowIndex + r] = parseCell(text, doubtful === null ? reading : doubtfulReading);
         changed = true;
       }
     });

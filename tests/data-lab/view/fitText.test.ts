@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import { DataLabModel } from "../../../src/data-lab/model/DataLabModel.js";
-import { createFitTextProperty } from "../../../src/data-lab/view/fitText.js";
+import { createFitTextProperty, fitSentence } from "../../../src/data-lab/view/fitText.js";
 
 /** y = 2x + 1 with scatter of about 0.1, and three candidate σ columns. */
 const TABLE = [
@@ -32,5 +32,24 @@ describe("reduced χ² caution", () => {
     expect(fitText.value.caution).toContain("≫ 1");
     model.uncertaintyColumnIndexProperty.value = 4;
     expect(fitText.value.caution).toContain("≪ 1");
+  });
+});
+
+describe("results as speech", () => {
+  it("states the parameters, the caution and the reason for no fit", () => {
+    const model = new DataLabModel();
+    model.importText("x,y\n0,1\n1,3.1\n2,4.9\n");
+    const fitText = createFitTextProperty(model);
+    expect(fitText.value.mainResult).toMatch(/^m = 1\.\d+ ± .*; b = 1\.\d+ ± /);
+    expect(fitSentence(fitText.value)).toContain("RMSE = ");
+    expect(fitSentence(fitText.value)).toMatch(/Few points: .* caution\.$/);
+    model.setRange(0, 0);
+    expect(fitText.value.mainResult).toBe("Select at least 2 points for this model");
+  });
+
+  it("shows no uncertainty for exact data", () => {
+    const model = new DataLabModel();
+    model.importText("x,y\n0.1,0.1\n0.2,0.2\n0.3,0.3\n0.7,0.7\n1.3,1.3\n");
+    expect(createFitTextProperty(model).value.lines[0]).toBe("m = 1.000");
   });
 });

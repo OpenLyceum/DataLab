@@ -143,16 +143,35 @@ export const CHART_FRAME = {
   GRID_LINE_WIDTH: 0.5,
   Y_AXIS_STRIP_WIDTH: 56,
   X_LABEL_OFFSET: 20,
+  /** Centre of the y label from the plot's edge, when the tick labels leave it there. */
   Y_LABEL_OFFSET: 46,
-  MAX_TICK_DECIMALS: 6,
-  MAX_FIXED_TICK: 1e6,
+  /** Least gap between the y tick labels and the y label. */
+  Y_LABEL_GAP: 1,
+  /** Wider x tick labels shrink; the closest ticks are a little further apart than this. */
+  X_TICK_LABEL_MAX_WIDTH: 40,
+  /** Wider y tick labels shrink, so that the y label stays clear of the table. */
+  Y_TICK_LABEL_MAX_WIDTH: 36,
+  /** Gap between the plot's top edge and the y axis note (offset, power of ten). */
+  Y_NOTE_GAP: 2,
   DEFAULT_Y_TICK_COUNT: 5,
   X_TICK_COUNT: 6,
 } as const;
 
-/** Nice-tick spacing thresholds (dimensionless). */
+/** Nice-tick spacing thresholds (dimensionless) and limits on what a tick label can hold. */
 export const CHART_TICKS = {
-  DEFAULT_DIVISIONS: 5,
+  /** Most decimals in a tick label written out in full. */
+  MAX_DECIMALS: 6,
+  /** Most significant digits in a tick label written out in full. */
+  MAX_PLAIN_DIGITS: 7,
+  /** From this size on, a power of ten (or an offset) is taken out of the labels. */
+  MAX_FIXED: 1e6,
+  /** With more digits than this left after the power of ten, an offset is taken out instead. */
+  MAX_SCALED_DIGITS: 5,
+  /** Offsets from this size on are written with a power of ten. */
+  MAX_PLAIN_OFFSET: 1e12,
+  /** Smallest value written out in full on a log axis. */
+  MIN_LOG_FIXED: 1e-4,
+  MAX_LOG_DIGITS: 15,
   UNIT_THRESHOLD: 1.5,
   TWO_THRESHOLD: 3.5,
   FIVE_THRESHOLD: 7.5,
@@ -166,11 +185,17 @@ export const POINTS = {
 
 /** Main plot: curve sampling, range handles and keyboard steps. */
 export const PLOT = {
-  /** Samples along a fitted curve across the visible x span. */
-  CURVE_SAMPLES: 120,
+  /** Fewest samples along a fitted curve; otherwise one per pixel. */
+  MIN_CURVE_SAMPLES: 120,
   MAX_CURVE_SAMPLES: 4096,
   /** Extra samples per oscillation for high-frequency sine fits. */
   SAMPLES_PER_CYCLE: 24,
+  /** Extra samples on each side of a peak, spread over this many of its widths. */
+  PEAK_SAMPLES: 40,
+  PEAK_HALF_WIDTHS: 5,
+  /** Extra samples toward an asymptote, each this fraction of the last one's distance from it. */
+  POLE_SAMPLES: 100,
+  POLE_SAMPLE_RATIO: 0.85,
   /** Height of the strip under the plot that takes x-axis gestures (px). */
   X_AXIS_STRIP_HEIGHT: 20,
   /** Half-width of the invisible grab strip on a range edge (px). */
@@ -270,6 +295,12 @@ export const PARSE = {
   SNIFF_LINE_COUNT: 20,
 } as const;
 
+/** Screen-reader announcement of a new fit. */
+export const ANNOUNCEMENT = {
+  /** Quiet time after the last change before the fit is announced (ms). */
+  DELAY_MS: 500,
+} as const;
+
 /** Import dialog. */
 export const IMPORT = {
   /** Rows of the parsed table shown in the preview. */
@@ -291,9 +322,14 @@ export const SESSION = {
   MAX_RUN_NAME_LENGTH: 80,
 } as const;
 
-/** Householder QR rank test. */
+/** Householder QR rank test and rounding level. */
 export const QR = {
   RANK_TOLERANCE: 1e-10,
+  /**
+   * Residuals smaller than this fraction of the largest |y| are arithmetic, not
+   * scatter: the points lie on the curve exactly (about 64 units in the last place).
+   */
+  ROUNDING_LEVEL: 64 * Number.EPSILON,
 } as const;
 
 /** Nonlinear exponential least-squares solver. */
@@ -358,6 +394,10 @@ export const CURVE_FIT = {
   GAUSSIAN_CENTRE_STEP: 0.025,
   /** Log Gaussian width simplex step (dimensionless). */
   GAUSSIAN_LOG_WIDTH_STEP: 0.2,
+  /** Gaussian seeds refined; peaks near the edge of the data need more than the usual few. */
+  GAUSSIAN_REFINEMENT_STARTS: 8,
+  /** Rounding allowed for y values carrying a large offset (units in the last place). */
+  ROUNDING_ULPS: 16,
   /** Maximum normalized prediction error when restoring parameter units. */
   PREDICTION_TOLERANCE: 1e-6,
   MAX_FREQUENCY_SEEDS: 512,
@@ -441,6 +481,7 @@ DataLabNamespace.register("DataLabConstants", {
   FIT_DISPLAY,
   FORMAT,
   PARSE,
+  ANNOUNCEMENT,
   IMPORT,
   FORMULA,
   HISTORY,

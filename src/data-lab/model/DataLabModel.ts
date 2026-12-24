@@ -29,6 +29,7 @@ import {
   type TReadOnlyProperty,
 } from "scenerystack/axon";
 import type { TModel } from "scenerystack/joist";
+import type { CommaReading } from "../../common/model/commaReading.js";
 import {
   addColumn,
   addRow,
@@ -90,7 +91,7 @@ const NO_EXCLUSIONS: readonly number[] = [];
 export class DataLabModel implements TModel {
   public readonly datasetProperty: Property<Dataset>;
 
-  /** Index of the column on each axis; −1 when the table has no numeric column to offer. */
+  /** Index of the column on each axis; −1 when the table has no numeric column to offer it. */
   public readonly xColumnIndexProperty = new NumberProperty(-1);
   public readonly yColumnIndexProperty = new NumberProperty(-1);
 
@@ -434,8 +435,14 @@ export class DataLabModel implements TModel {
     this.updateDataset(setColumnHeader(this.datasetProperty.value, columnIndex, name, unit));
   }
 
-  public pasteBlock(rowIndex: number, columnIndex: number, block: readonly (readonly string[])[]): void {
-    this.updateDataset(pasteBlock(this.datasetProperty.value, rowIndex, columnIndex, block));
+  /** `doubtfulReading` settles cells such as "1,234" when doubtfulBlockCell() finds one. */
+  public pasteBlock(
+    rowIndex: number,
+    columnIndex: number,
+    block: readonly (readonly string[])[],
+    doubtfulReading?: CommaReading,
+  ): void {
+    this.updateDataset(pasteBlock(this.datasetProperty.value, rowIndex, columnIndex, block, doubtfulReading));
   }
 
   public setRowExcluded(rowIndex: number, excluded: boolean): void {
@@ -485,7 +492,8 @@ export class DataLabModel implements TModel {
 
   /**
    * Every table edit ends here: it is remembered for Undo and applied as one change.
-   * Keeps the selected axes when possible, otherwise falls back to a numeric column.
+   * An axis keeps its column for as long as the column exists, even while it holds no
+   * numbers: a cell being cleared and retyped must not send the axis to another column.
    */
   private updateDataset(
     dataset: Dataset,
@@ -505,10 +513,12 @@ export class DataLabModel implements TModel {
     const numeric = dataset.columns
       .map((column, index) => (isNumericColumn(column) ? index : -1))
       .filter((i) => i >= 0);
-    const keepX = numeric.includes(xIndex);
-    const keepY = numeric.includes(yIndex);
-    const nextX = keepX ? xIndex : (numeric[0] ?? -1);
-    const nextY = keepY ? yIndex : (numeric.find((i) => i !== nextX) ?? nextX);
+    const keepX = xIndex !== -1;
+    const keepY = yIndex !== -1;
+    // An empty axis takes the first numeric column the other axis does not show. The
+    // same column is never put on both: a line through x = x fits perfectly and means nothing.
+    const nextX = keepX ? xIndex : (numeric.find((i) => i !== yIndex) ?? -1);
+    const nextY = keepY ? yIndex : (numeric.find((i) => i !== nextX) ?? -1);
     this.datasetProperty.value = dataset;
     this.setAxisColumn(this.xColumnIndexProperty, this.xColumnReplacedEmitter, nextX, keepX);
     this.setAxisColumn(this.yColumnIndexProperty, this.yColumnReplacedEmitter, nextY, keepY);
@@ -538,7 +548,7 @@ export class DataLabModel implements TModel {
     return [...distinct].sort((a, b) => a - b);
   }
 
-  /** Puts the first two numeric columns on the axes. */
+  /** Puts the first two numeric columns on the axes; with only one, y waits for a second. */
   private chooseDefaultColumns(): void {
     const numeric: number[] = [];
     this.datasetProperty.value.columns.forEach((column, index) => {
@@ -547,7 +557,7 @@ export class DataLabModel implements TModel {
       }
     });
     this.xColumnIndexProperty.value = numeric[0] ?? -1;
-    this.yColumnIndexProperty.value = numeric[1] ?? numeric[0] ?? -1;
+    this.yColumnIndexProperty.value = numeric[1] ?? -1;
   }
 
   /**

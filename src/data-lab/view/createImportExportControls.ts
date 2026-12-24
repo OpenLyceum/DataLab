@@ -23,10 +23,13 @@ import { Icons } from "./icons.js";
 import type { RunControls } from "./RunControls.js";
 import { isDoubtfulImport, reviewImport } from "./reviewImport.js";
 
+/** Inputs that take no typing: undo and paste there belong to the table. */
+const NON_TEXT_INPUT_TYPES = new Set(["checkbox", "radio", "button", "range", "submit", "reset", "file", "color"]);
+
 /** True when a keystroke or paste belongs to a text field or an open dialog, not to the table as a whole. */
 function isTextEntry(target: EventTarget | null): boolean {
   return (
-    target instanceof HTMLInputElement ||
+    (target instanceof HTMLInputElement && !NON_TEXT_INPUT_TYPES.has(target.type)) ||
     target instanceof HTMLTextAreaElement ||
     (target instanceof Element && target.closest("dialog") !== null)
   );
@@ -62,7 +65,8 @@ export function createImportExportControls(
   };
   /** Replaces the table. `replacedMessage` is shown when the student did not ask for a new table by name. */
   const importText = (text: string, replacedMessage = "") => {
-    const { dataset } = parseTable(text, { defaultColumnName });
+    const parsed = parseTable(text, { defaultColumnName });
+    const { dataset } = parsed;
     if (dataset.columns.length === 0 || dataset.rowCount === 0) {
       messageProperty.value = labels.importFailedStringProperty.value;
       return;
@@ -72,8 +76,8 @@ export function createImportExportControls(
       graphView.autoScale();
       messageProperty.value = replacedMessage;
     };
-    // A reading that left a column without numbers is shown for correction first.
-    if (isDoubtfulImport(dataset)) {
+    // A doubtful reading is shown for correction first.
+    if (isDoubtfulImport(parsed)) {
       reviewImport(text, defaultColumnName, accept);
     } else {
       accept(dataset);

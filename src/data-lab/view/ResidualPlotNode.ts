@@ -86,8 +86,10 @@ export class ResidualPlotNode extends Node {
           undefined,
           logX,
         );
-        frame.xAxisLabel.string = xColumn ? columnLabel(xColumn) : "";
-        frame.yAxisLabel.string = withUnit(residualsLabel, yColumn?.unit ? `(${yColumn.unit})` : "");
+        frame.setAxisLabels(
+          xColumn ? columnLabel(xColumn) : "",
+          withUnit(residualsLabel, yColumn?.unit ? `(${yColumn.unit})` : ""),
+        );
       },
     );
   }

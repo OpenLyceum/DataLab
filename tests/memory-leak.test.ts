@@ -16,6 +16,7 @@
  * the views are covered by listener-count tests only.
  */
 
+import { StringProperty } from "scenerystack/axon";
 import { describe, expect, it } from "vitest";
 import { parseTable } from "../src/common/model/parseTable.js";
 import DataLabColors from "../src/DataLabColors.js";
@@ -165,7 +166,7 @@ describe("edits do not accumulate listeners", () => {
 
   it("the table rebuilding its rows leaves the model, colour and string listeners unchanged", () => {
     const model = new DataLabModel();
-    new DataTableNode(model, { width: 400, height: 300 });
+    new DataTableNode(model, { width: 400, height: 300, messageProperty: new StringProperty("") });
     const properties = [
       model.datasetProperty,
       model.inclusionProperty,
@@ -187,7 +188,7 @@ describe("edits do not accumulate listeners", () => {
     const model = new DataLabModel();
     const property = labels.inFitStringProperty;
     const base = listenerCount(property);
-    new DataTableNode(model, { width: 400, height: 300 });
+    new DataTableNode(model, { width: 400, height: 300, messageProperty: new StringProperty("") });
     const perTable = listenerCount(property) - base;
     expect(perTable).toBeGreaterThan(0);
     model.loadSample();

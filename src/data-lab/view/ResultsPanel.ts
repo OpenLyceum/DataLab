@@ -4,10 +4,13 @@
  * The fit written out: the model's equation, each parameter with its standard
  * error and unit, RMSE, R² and the number of points used — or, when there is no
  * fit, the reason in plain words.
+ *
+ * The drawn text is invisible to a screen reader, so the same lines are repeated as
+ * a list under a heading in the parallel DOM.
  */
 
 import type { TReadOnlyProperty } from "scenerystack/axon";
-import { RichText, Text, VBox } from "scenerystack/scenery";
+import { Node, RichText, Text, VBox } from "scenerystack/scenery";
 import { DataLabPanel } from "../../common/DataLabPanel.js";
 import { MODEL_SYMBOLS } from "../../common/model/formatFit.js";
 import DataLabColors from "../../DataLabColors.js";
@@ -20,7 +23,8 @@ import type { FitText } from "./fitText.js";
 const MAX_LINES = Math.max(...Object.values(MODEL_SYMBOLS).map((symbols) => symbols.length)) + 3;
 
 export class ResultsPanel extends DataLabPanel {
-  public constructor(fitTextProperty: TReadOnlyProperty<FitText>, contentWidth: number) {
+  /** @param maxHeight - results that need more room are drawn smaller */
+  public constructor(fitTextProperty: TReadOnlyProperty<FitText>, contentWidth: number, maxHeight: number) {
     const labels = StringManager.getInstance().getLabelStrings();
     const textOptions = { fill: DataLabColors.textColorProperty, maxWidth: contentWidth };
 
@@ -38,13 +42,23 @@ export class ResultsPanel extends DataLabPanel {
       fill: DataLabColors.fitLineColorProperty,
     });
 
+    // Equation, lines and caution, in the order they are drawn. The list draws nothing, so
+    // it takes no room in the panel.
+    const items = Array.from({ length: MAX_LINES + 2 }, () => new Node({ tagName: "li" }));
+
     const content = new VBox({
       align: "left",
       spacing: RESULTS.LINE_SPACING,
       excludeInvisibleChildrenFromBounds: true,
-      children: [title, equation, ...lines, caution],
+      maxHeight: maxHeight - 2 * PANEL.Y_MARGIN,
+      children: [title, equation, ...lines, caution, new Node({ tagName: "ul", children: items })],
     });
-    super(content, { minWidth: contentWidth + PANEL.CONTENT_WIDTH_INSET, align: "left" });
+    super(content, {
+      minWidth: contentWidth + PANEL.CONTENT_WIDTH_INSET,
+      align: "left",
+      tagName: "div",
+      accessibleHeading: labels.resultsStringProperty,
+    });
 
     fitTextProperty.link((fitText) => {
       equation.string = escapeMarkup(fitText.equation);
@@ -55,6 +69,12 @@ export class ResultsPanel extends DataLabPanel {
       });
       caution.visible = fitText.caution !== "";
       caution.string = fitText.caution;
+
+      const spoken = [fitText.equation, ...fitText.lines, fitText.caution].filter((line) => line !== "");
+      items.forEach((item, i) => {
+        item.innerContent = spoken[i] ?? "";
+        item.pdomVisible = spoken[i] !== undefined;
+      });
     });
   }
 }

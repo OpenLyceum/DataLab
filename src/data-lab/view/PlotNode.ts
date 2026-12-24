@@ -16,27 +16,25 @@ import { PLOT_NODE_SETTINGS } from "../../DataLabConstants.js";
  *
  * A drag normally writes the range to the model on every move, so the fit follows
  * the pointer. An iterative model on a long table can take seconds per fit; there
- * the drag moves only the band, and the range is written once, on release.
+ * the drag moves only the band, and the range is written once, on release. The same
+ * goes for a held key.
  */
 
-import { Multilink, type TReadOnlyProperty } from "scenerystack/axon";
+import { BooleanProperty, DerivedProperty, Multilink, type TReadOnlyProperty } from "scenerystack/axon";
 import { clamp, Matrix3 } from "scenerystack/dot";
 import { Shape } from "scenerystack/kite";
 import { DragListener, KeyboardListener, Line, Node, Path, Rectangle } from "scenerystack/scenery";
 import { columnLabel } from "../../common/model/Dataset.js";
+import { withUnit } from "../../common/model/formatFit.js";
 import { orderedRange, type XRange } from "../../common/model/includedRows.js";
-import {
-  type FitSuccess,
-  fitPole,
-  highestAngularFrequency,
-  isIterativeModel,
-} from "../../common/model/leastSquares.js";
+import { type FitSuccess, fitPole, isIterativeModel } from "../../common/model/leastSquares.js";
 import { axisCoordinate, axisValue } from "../../common/view/axisRange.js";
 import { ChartFrameNode } from "../../common/view/ChartFrameNode.js";
+import { curveSamples } from "../../common/view/curveSamples.js";
 import { installGraphGestures } from "../../common/view/GraphGestures.js";
 import { PointsCanvasNode } from "../../common/view/PointsCanvasNode.js";
 import DataLabColors from "../../DataLabColors.js";
-import { PLOT } from "../../DataLabConstants.js";
+import { LAYOUT, PLOT } from "../../DataLabConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
 import type { DataLabModel } from "../model/DataLabModel.js";
 import type { GraphView } from "./GraphView.js";
@@ -50,6 +48,9 @@ export class PlotNode extends Node {
   public readonly frame: ChartFrameNode;
   public readonly rangeStartHandle: Node;
   public readonly rangeEndHandle: Node;
+
+  /** True while a pointer drag or a held key is moving the range. */
+  public readonly isRangeGestureProperty: TReadOnlyProperty<boolean>;
 
   public constructor(model: DataLabModel, graphView: GraphView, options: PlotNodeOptions) {
     super();
@@ -100,14 +101,15 @@ export class PlotNode extends Node {
     // interrupted and the range goes back to what it was when the gesture began.
     const rangeListeners: DragListener[] = [];
     let rangeBeforeGesture: XRange | null = null;
-    let isRangeGesture = false;
+    const isRangeGestureProperty = new BooleanProperty(false);
+    this.isRangeGestureProperty = isRangeGestureProperty;
     /** The range being dragged while the fit waits for the release; undefined otherwise. */
     let previewRange: XRange | undefined;
     let defersFit = false;
     const currentRange = (): XRange | null => previewRange ?? model.rangeProperty.value;
     const beginRangeGesture = () => {
       rangeBeforeGesture = model.rangeProperty.value;
-      isRangeGesture = true;
+      isRangeGestureProperty.value = true;
       defersFit =
         isIterativeModel(model.fitModelProperty.value) &&
         model.inclusionProperty.value.validCount > PLOT.LIVE_FIT_MAX_POINTS;
@@ -122,21 +124,21 @@ export class PlotNode extends Node {
       }
     };
     const endRangeGesture = () => {
-      isRangeGesture = false;
       if (previewRange) {
         const { min, max, y } = previewRange;
         previewRange = undefined;
         model.setRange(min, max, y);
       }
+      isRangeGestureProperty.value = false;
     };
     const abandonRangeGesture = () => {
-      if (isRangeGesture) {
+      if (isRangeGestureProperty.value) {
         previewRange = undefined;
         for (const listener of rangeListeners) {
           listener.interrupt();
         }
         model.rangeProperty.value = rangeBeforeGesture;
-        isRangeGesture = false;
+        isRangeGestureProperty.value = false;
       }
     };
 
@@ -144,9 +146,16 @@ export class PlotNode extends Node {
     const createHandle = (accessibleName: TReadOnlyProperty<string>, isStart: boolean) => {
       const handle = new Node({
         cursor: "ew-resize",
+        // A slider, so that screen readers pass the arrow keys on and read the position.
         tagName: "div",
+        ariaRole: "slider",
         focusable: true,
         accessibleName,
+        // A slider takes its name from an attribute, not from its content.
+        accessibleNameBehavior: (_node, nameOptions, name) => {
+          nameOptions.ariaLabel = name;
+          return nameOptions;
+        },
         accessibleHelpText: a11y.controls.rangeHelpStringProperty,
         children: [
           new Rectangle(-PLOT.HANDLE_HALF_WIDTH, 0, 2 * PLOT.HANDLE_HALF_WIDTH, viewHeight, { fill: "transparent" }),
@@ -178,18 +187,37 @@ export class PlotNode extends Node {
       rangeListeners.push(handleListener);
       handle.addInputListener(handleListener);
 
+      // Keys hold a gesture too, from the first press to the release: with a slow model
+      // the fit waits for the end of it. An edge stops at the other one. Crossing would
+      // leave the focus on the wrong edge and drag along the one nobody touched.
+      let isKeyGesture = false;
       const moveTo = (x: number) => {
-        const range = model.rangeProperty.value;
+        const range = currentRange();
         if (range) {
-          model.setRange(isStart ? range.max : range.min, x, range.y);
+          if (!isKeyGesture) {
+            isKeyGesture = true;
+            beginRangeGesture();
+          }
+          dragRange(
+            isStart ? Math.min(x, range.max) : range.min,
+            isStart ? range.max : Math.max(x, range.min),
+            range.y,
+          );
         }
       };
+      const endKeyGesture = () => {
+        if (isKeyGesture) {
+          isKeyGesture = false;
+          endRangeGesture();
+        }
+      };
+      handle.addInputListener({ keyup: endKeyGesture, blur: endKeyGesture });
       handle.addInputListener(
         new KeyboardListener({
           keys: ["arrowLeft", "arrowRight", "shift+arrowLeft", "shift+arrowRight", "pageUp", "pageDown", "home", "end"],
           fireOnHold: true,
           fire: (_event, keysPressed) => {
-            const range = model.rangeProperty.value;
+            const range = currentRange();
             const values = model.distinctXValues().filter((value) => Number.isFinite(toX(value)));
             if (!range || values.length === 0) {
               return;
@@ -316,6 +344,25 @@ export class PlotNode extends Node {
     installGraphGestures(frame, this, graphView, { zoomsY: true, onPinchStart: abandonRangeGesture });
 
     // ── Updates ───────────────────────────────────────────────────────────────
+    const dataExtentProperty = new DerivedProperty([model.xColumnProperty, model.yColumnProperty], () => {
+      const values = model.distinctXValues();
+      return { min: values[0] ?? 0, max: values[values.length - 1] ?? 0 };
+    });
+    /** States a handle's position, and how far it can go: to the other edge or the end of the data. */
+    const describeHandle = (handle: Node, value: number, min: number, max: number) => {
+      const rounded = Number(value.toPrecision(LAYOUT.RANGE_FIELD_DIGITS));
+      handle.setPDOMAttribute("aria-valuemin", Math.min(min, value));
+      handle.setPDOMAttribute("aria-valuemax", Math.max(max, value));
+      handle.setPDOMAttribute("aria-valuenow", value);
+      handle.setPDOMAttribute("aria-valuetext", withUnit(String(rounded), model.xColumnProperty.value?.unit ?? ""));
+    };
+    const describeHandles = (range: XRange | null) => {
+      if (range) {
+        const extent = dataExtentProperty.value;
+        describeHandle(rangeStartHandle, range.min, extent.min, range.max);
+        describeHandle(rangeEndHandle, range.max, range.min, extent.max);
+      }
+    };
     const updateRange = () => {
       const range = currentRange();
       const axisMin = range ? toX(range.min) : Number.NaN;
@@ -340,17 +387,13 @@ export class PlotNode extends Node {
       }
       rangeStartHandle.visible = inView(x0);
       rangeEndHandle.visible = inView(x1);
+      describeHandles(range);
     };
 
     const appendCurveBranch = (shape: Shape, fit: FitSuccess, min: number, max: number) => {
-      const cycles = (highestAngularFrequency(fit) / (2 * Math.PI)) * (fromX(max) - fromX(min));
-      const samples = Math.min(
-        PLOT.MAX_CURVE_SAMPLES,
-        Math.max(PLOT.CURVE_SAMPLES, Math.ceil(PLOT.SAMPLES_PER_CYCLE * cycles)),
-      );
+      const pixels = chartTransform.modelToViewX(max) - chartTransform.modelToViewX(min);
       let started = false;
-      for (let k = 0; k <= samples; k++) {
-        const x = k === samples ? max : min + ((max - min) * k) / samples;
+      for (const x of curveSamples(fit, min, max, pixels, graphView.logXProperty.value)) {
         const y = axisCoordinate(fit.predict(fromX(x)), graphView.logYProperty.value);
         if (!Number.isFinite(y)) {
           started = false;
@@ -414,8 +457,7 @@ export class PlotNode extends Node {
       const logX = graphView.logXProperty.value;
       const logY = graphView.logYProperty.value;
       frame.setRanges(graphView.xAxisRangeProperty.value, graphView.yAxisRangeProperty.value, logX, logY);
-      frame.xAxisLabel.string = xColumn ? columnLabel(xColumn) : "";
-      frame.yAxisLabel.string = yColumn ? columnLabel(yColumn) : "";
+      frame.setAxisLabels(xColumn ? columnLabel(xColumn) : "", yColumn ? columnLabel(yColumn) : "");
       points.setPoints(
         xColumn?.values ?? [],
         yColumn?.values ?? [],

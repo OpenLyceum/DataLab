@@ -101,6 +101,7 @@
     "rangeFrom": "Intervalo de",
     "rangeTo": "a",
     "clearRange": "Borrar intervalo",
+    "rangeInvalid": "«{{text}}» no es un número, así que el intervalo no ha cambiado.",
     "zoomToRange": "Ampliar el intervalo",
     "logX": "x logarítmico",
     "logY": "y logarítmico",
@@ -110,6 +111,7 @@
     "results": "Resultados del ajuste",
     "exclude": "Excluir",
     "inFit": "En el ajuste",
+    "cellCommaRead": "«{{text}}» se leyó como {{value}}. Para {{grouped}}, escríbelo sin la coma.",
     "row": "Fila",
     "pointsUsed": "Puntos usados: {{count}}",
     "rmse": "RMSE = {{value}}",
@@ -126,6 +128,7 @@
     "importFailed": "No se encontró ninguna tabla en ese texto.",
     "pasteHint": "Copia celdas en una hoja de cálculo y pulsa Ctrl+V aquí.",
     "copied": "Resultados copiados.",
+    "copyFailed": "No se pudieron copiar los resultados: el navegador denegó el acceso al portapapeles.",
     "localOnly": "Los cambios se guardan en este navegador si el almacenamiento está disponible.",
     "undo": "Deshacer",
     "redo": "Rehacer",
@@ -137,6 +140,8 @@
     "nextRows": "Filas siguientes",
     "importOptions": "Opciones de importación",
     "importHelp": "Algunas columnas no contienen números. Comprueba cómo se lee el texto y luego importa.",
+    "importCommaHelp": "«{{text}}» puede significar {{grouped}} o {{decimal}}. Elige el separador decimal, revisa la vista previa y luego importa.",
+    "pasteCommaHelp": "Las celdas pegadas no muestran si la coma es decimal o separa los millares. ¿Cuál es?",
     "importDelimiter": "Separador",
     "importAutomatic": "Automático",
     "importComma": "Coma",
@@ -162,7 +167,7 @@
         "controlArea": "El área de control tiene botones para abrir un archivo CSV, pegar una tabla, cargar datos de ejemplo, añadir una fila y exportar; selectores para las columnas x e y y el modelo de ajuste; campos para el intervalo de x que usa el ajuste; y un botón Restablecer todo que borra el intervalo y conserva tus datos.",
         "interactionHint": "Abre o pega tus datos, elige las columnas y luego fija un intervalo para ajustar solo una parte de los datos."
       },
-      "currentDetails": "{{status}} Ajuste {{model}}.",
+      "currentDetails": "{{status}} Ajuste {{model}}. {{results}}",
       "controls": {
         "dataTable": "Tabla de datos",
         "rangeStart": "Inicio del intervalo",
@@ -186,10 +191,9 @@
         "moveToEnds": "Mover al primer o al último punto"
       },
       "responses": {
-        "fitUpdated": "Ajuste {{model}} actualizado. {{status}}.",
+        "fitUpdated": "Ajuste {{model}}: {{result}}. {{status}}",
         "fitPinned": "Ajuste actual fijado para comparar.",
-        "pinRemoved": "Ajuste fijado retirado.",
-        "rangeCleared": "Intervalo de selección borrado."
+        "pinRemoved": "Ajuste fijado retirado."
       }
     }
   },

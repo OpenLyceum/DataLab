@@ -36,6 +36,8 @@ export type FitText = {
   readonly modelName: string;
   /** "y = m·x + b". */
   readonly equation: string;
+  /** The parameters alone, or the reason there is no fit: what an announcement says first. */
+  readonly mainResult: string;
   /** One line per parameter and statistic, or the reason there is no fit. */
   readonly lines: readonly string[];
   /** A caution about the uncertainties, or "". */
@@ -123,10 +125,9 @@ function statusText(model: DataLabModel, labels: Labels): string {
   return notes.join(" · ");
 }
 
-/** One line per parameter, then RMSE, R² and the number of points. */
-function successLines(fit: FitSuccess, xUnit: string, yUnit: string, labels: Labels): string[] {
+function parameterLines(fit: FitSuccess, xUnit: string, yUnit: string): string[] {
   const symbols = MODEL_SYMBOLS[fit.model];
-  const lines = fit.parameters.map((value, j) => {
+  return fit.parameters.map((value, j) => {
     const formatted =
       fit.model === FitModel.EXPONENTIAL && j === 2
         ? String(value)
@@ -134,6 +135,11 @@ function successLines(fit: FitSuccess, xUnit: string, yUnit: string, labels: Lab
     const unit = fitParameterUnit(fit.model, j, xUnit, yUnit);
     return `${symbols[j]} = ${withUnit(formatted, unit)}`;
   });
+}
+
+/** One line per parameter, then RMSE, R² and the number of points. */
+function successLines(fit: FitSuccess, xUnit: string, yUnit: string, labels: Labels): string[] {
+  const lines = parameterLines(fit, xUnit, yUnit);
   if (fit.rmse !== null) {
     lines.push(
       StringUtils.fillIn(labels.rmseStringProperty.value, {
@@ -199,6 +205,19 @@ function failureLine(fit: FitFailure, labels: Labels): string {
   return StringUtils.fillIn(pattern, { required: fit.required });
 }
 
+/** Lines run together for speech, without the full stops some of them end with. */
+function joined(lines: readonly string[]): string {
+  return lines
+    .filter((line) => line !== "")
+    .map((line) => line.replace(/\.$/, ""))
+    .join("; ");
+}
+
+/** Everything the results panel shows, as one sentence. */
+export function fitSentence(text: FitText): string {
+  return `${joined([text.equation, ...text.lines, text.caution])}.`;
+}
+
 /** A Property holding the current description; it follows the model and the language. */
 export function createFitTextProperty(model: DataLabModel): TReadOnlyProperty<FitText> {
   const labels = StringManager.getInstance().getLabelStrings();
@@ -242,6 +261,7 @@ export function createFitTextProperty(model: DataLabModel): TReadOnlyProperty<Fi
         status: statusText(model, labels),
         modelName: names[fit.model].value,
         equation: fitEquation(fit.model, model.xColumnProperty.value?.name, model.yColumnProperty.value?.name),
+        mainResult: fit.ok ? joined(parameterLines(fit, xUnit, yUnit)) : joined([failureLine(fit, labels)]),
         lines: fit.ok ? successLines(fit, xUnit, yUnit, labels) : [failureLine(fit, labels)],
         caution: fit.ok ? cautionText(fit, labels) : "",
       };
@@ -260,6 +280,7 @@ export function pinnedFitText(pin: PinnedFit): FitText {
       }) + (range.y ? ` · ${yBounds(range.y, yColumn.unit, labels)}` : ""),
     modelName: modelNameProperties()[fit.model].value,
     equation: fitEquation(fit.model, xColumn.name, yColumn.name),
+    mainResult: joined(parameterLines(fit, xColumn.unit, yColumn.unit)),
     lines: successLines(fit, xColumn.unit, yColumn.unit, labels),
     caution: cautionText(fit, labels),
   };

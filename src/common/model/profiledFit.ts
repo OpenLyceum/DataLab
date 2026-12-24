@@ -7,6 +7,8 @@ export type Profile = {
   readonly bounds: readonly (readonly [number, number])[];
   readonly seeds: readonly (readonly number[])[];
   readonly steps: readonly number[];
+  /** Seeds refined, best first; a model with many local minima asks for more. */
+  readonly refinementStarts?: number;
   readonly report: (linear: readonly number[], shape: readonly number[]) => number[];
 };
 
@@ -139,8 +141,9 @@ export function fitProfile(
   }
   const seeds = profile.seeds.map((seed) => score(profile, sample, seed)).sort((a, b) => a.cost - b.cost);
   const starts: Trial[] = [];
+  const maxStarts = profile.refinementStarts ?? PROFILED_FIT.REFINEMENT_STARTS;
   for (const seed of seeds) {
-    if (!Number.isFinite(seed.cost) || starts.length === PROFILED_FIT.REFINEMENT_STARTS) {
+    if (!Number.isFinite(seed.cost) || starts.length === maxStarts) {
       break;
     }
     if (
@@ -151,11 +154,16 @@ export function fitProfile(
       starts.push(seed);
     }
   }
-  const candidates = starts.map((start) => {
-    const rough = refine(profile, sample, start);
-    return sample === points ? rough : refine(profile, points, score(profile, points, rough.shape));
-  });
-  const optimum = candidates.sort((a, b) => a.cost - b.cost)[0];
+  const byCost = (a: Trial, b: Trial) => a.cost - b.cost;
+  const rough = starts.map((start) => refine(profile, sample, start)).sort(byCost);
+  // On a long table only the best of the sampled minima are worth the full data.
+  const candidates =
+    sample === points
+      ? rough
+      : rough
+          .slice(0, PROFILED_FIT.REFINEMENT_STARTS)
+          .map((trial) => refine(profile, points, score(profile, points, trial.shape)));
+  const optimum = candidates.sort(byCost)[0];
   if (!(optimum && Number.isFinite(optimum.cost))) {
     return null;
   }

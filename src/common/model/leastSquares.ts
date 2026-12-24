@@ -15,6 +15,7 @@
  * points are left over after the parameters are determined (n > p).
  */
 
+import { QR } from "../../DataLabConstants.js";
 import { CURVE_PARAMETER_COUNTS, type CurveModel, evaluateCurve, solveCurve } from "./curveModels.js";
 import { exponentialValue, solveExponential } from "./exponentialFit.js";
 import { backSubstitute, householder, isRankDeficient, standardErrorsOf } from "./qr.js";
@@ -127,6 +128,13 @@ export function fitPole(model: FitModelValue, parameters: readonly number[]): nu
   return reciprocalPower(model) === null ? null : 0;
 }
 
+/** Centre and width of a fitted peak, which can be narrower than a pixel; null for a model without one. */
+export function fitPeak(fit: FitSuccess): { readonly centre: number; readonly width: number } | null {
+  return fit.model === FitModel.GAUSSIAN
+    ? { centre: fit.parameters[1] as number, width: fit.parameters[2] as number }
+    : null;
+}
+
 /** Highest fitted angular frequency, used to sample oscillatory curves densely enough. */
 export function highestAngularFrequency(fit: FitSuccess): number {
   switch (fit.model) {
@@ -206,6 +214,11 @@ function unsolvableReason(
   return used.every((x) => x === 0) ? FitFailureReason.ALL_X_ZERO : null;
 }
 
+/**
+ * Weights the rows by 1/σ, relative to the smallest σ, heaviest first. Householder QR
+ * keeps the small rows accurate only when they come after the large ones, which
+ * matters once the σ differ by many powers of ten.
+ */
 function applyWeights(
   design: number[][],
   rhs: number[],
@@ -213,12 +226,27 @@ function applyWeights(
   sigmaMin: number | undefined,
 ): void {
   if (uncertainties && sigmaMin !== undefined) {
-    uncertainties.forEach((sigma, i) => {
-      const factor = sigmaMin / sigma;
-      design[i] = (design[i] as number[]).map((value) => value * factor);
-      rhs[i] = (rhs[i] as number) * factor;
+    const rows = uncertainties
+      .map((sigma, i) => ({ factor: sigmaMin / sigma, row: design[i] as number[], value: rhs[i] as number }))
+      .sort((a, b) => b.factor - a.factor);
+    rows.forEach(({ factor, row, value }, i) => {
+      design[i] = row.map((entry) => entry * factor);
+      rhs[i] = value * factor;
     });
   }
+}
+
+/** True when the x values themselves cannot determine every coefficient, whatever the weights. */
+function hasDependentColumns(design: readonly (readonly number[])[], p: number): boolean {
+  const copy = design.map((row) => [...row]);
+  householder(copy, new Array<number>(copy.length).fill(0), copy.length, p);
+  return isRankDeficient(copy, p);
+}
+
+/** Residual scatter too small to be anything but arithmetic counts as none. */
+function withoutRounding(rmse: number, ys: readonly number[]): number {
+  const largest = ys.reduce((max, y) => Math.max(max, Math.abs(y)), 0);
+  return rmse <= QR.ROUNDING_LEVEL * largest ? 0 : rmse;
 }
 
 function coefficientOfDetermination(
@@ -367,17 +395,22 @@ function fitLinearInParameters(
     rhs.push(ys[i] as number);
   }
 
+  if (hasDependentColumns(design, p)) {
+    return fail(FitFailureReason.TOO_FEW_DISTINCT_X);
+  }
+
   // Normalize inverse standard deviations before scaling the QR rows.
   const sigmaMin = uncertainties?.reduce((min, sigma) => Math.min(min, sigma), Number.POSITIVE_INFINITY);
   applyWeights(design, rhs, uncertainties, sigmaMin);
 
   householder(design, rhs, n, p);
 
-  if (isRankDeficient(design, p)) {
-    return fail(FitFailureReason.TOO_FEW_DISTINCT_X);
-  }
   // Coefficients of the scaled variable t.
   const scaled = backSubstitute(design, rhs, p);
+  if (scaled.some((value) => !Number.isFinite(value))) {
+    // The weights differ by so much that the light points no longer count at all.
+    return fail(FitFailureReason.NONLINEAR_FAILURE);
+  }
   const evaluateScaled = (value: number) => evaluatePowers(scaled, powers, normalize(value));
   const predict = (x: number) => {
     const value = predictor(x);
@@ -408,15 +441,17 @@ function fitLinearInParameters(
   let standardErrors: number[] | null = null;
   let rmse: number | null = null;
   if (degreesOfFreedom > 0) {
-    const variance = sumSquaredResiduals / degreesOfFreedom;
-    rmse = Math.sqrt(variance);
+    rmse = withoutRounding(Math.sqrt(sumSquaredResiduals / degreesOfFreedom), ys);
     if (!uncertainties) {
-      standardErrors = standardErrorsOf(transform, design, p, variance);
+      standardErrors = standardErrorsOf(transform, design, p, rmse ** 2);
     }
   }
 
   if (sigmaMin !== undefined) {
     standardErrors = standardErrorsOf(transform, design, p, 1).map((error) => error * sigmaMin);
+  }
+  if (standardErrors?.some((error) => !Number.isFinite(error))) {
+    return fail(FitFailureReason.NONLINEAR_FAILURE);
   }
 
   return {
